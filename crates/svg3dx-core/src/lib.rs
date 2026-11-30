@@ -4,20 +4,24 @@
 //! geometry instruction sequence. No meshing, no rendering, no CAD kernel.
 
 pub mod animation;
+pub mod builder;
 pub mod diff;
 pub mod error;
 pub mod eval;
 pub mod geometry;
 pub mod instruction;
+pub mod optimize;
 pub mod package;
 pub mod params;
 pub mod parser;
 pub mod session;
+pub mod writer;
 
 pub use animation::{
     animation_progress, collect_animations, parse_duration_secs, sample_animate_transform,
     sample_scalar, AnimateTransformType, AnimationDesc, AnimationTiming,
 };
+pub use builder::DocumentBuilder;
 pub use diff::{ChangeFields, NodeChange, NodeChangeKind};
 pub use error::{Error, Result, Warning};
 pub use eval::{evaluate_document, EvalOptions};
@@ -25,6 +29,7 @@ pub use instruction::{
     BoolOpKind, EvaluationResult, GeometryInstruction, MaterialDesc, ModelDesc, ModelUse,
     PrimitiveKind,
 };
+pub use optimize::{optimize_document, optimize_xml, OptimizeStats};
 pub use package::{
     normalize_package_path, open_document_bytes, open_svg3dxz, write_svg3dxz, Svg3dxPackage,
     MAIN_ENTRY,
@@ -33,8 +38,9 @@ pub use params::{
     externalizable_root_names, externalizable_root_params, filter_external_params,
     is_direct_param_value, ParamScope, Value,
 };
-pub use parser::{parse_xml, Document};
+pub use parser::{parse_xml, Document, Element, Namespace, Node, S3DX_NS_0_1, S3DX_NS_0_2, SVG_NS};
 pub use session::{update_to_json, DocumentSession, ParamDesc, UpdateResult};
+pub use writer::serialize_xml;
 
 use std::collections::HashMap;
 

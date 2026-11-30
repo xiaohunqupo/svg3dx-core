@@ -7,12 +7,23 @@ Format specification and samples live in the separate **svg3dx** format reposito
 Related: [svg3dx-core](https://github.com/xiaohunqupo/svg3dx-core) · [svg3dx-viewer](https://github.com/xiaohunqupo/svg3dx-viewer) · [svg3dx-studio](https://github.com/xiaohunqupo/svg3dx-studio) · [docs.rs](https://docs.rs/svg3dx-core)
 
 ```rust
-use svg3dx_core::{parse_and_evaluate, DocumentSession, Value};
+use svg3dx_core::{
+    parse_and_evaluate, serialize_xml, optimize_xml, DocumentBuilder, DocumentSession, Element,
+    Value,
+};
 use std::collections::HashMap;
 
-// One-shot
+// One-shot evaluate
 let result = parse_and_evaluate(svg_text)?;
 println!("{}", svg3dx_core::to_json(&result)?);
+
+// Author + write (default draft 0.2)
+let doc = DocumentBuilder::new()
+    .defs_group("main", vec![Element::box_prim("10", "10", "10")])
+    .model("m", "main", true)
+    .build();
+let xml = serialize_xml(&doc);
+let (optimized, _stats) = optimize_xml(&xml)?;
 
 // Session: parse once, patch params, get node-level diffs
 let (mut session, update) = DocumentSession::open(svg_text)?;

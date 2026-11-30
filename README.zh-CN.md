@@ -21,7 +21,7 @@ svg3dx 官方**引擎库**：在 Rust 中解析与求值，经 WASM / C ABI 供�
 
 ```
 svg3dx-core (Rust)  →  几何指令序列 (JSON)
-        │
+        │               也可：Builder / serialize / optimize → XML
    ┌────┴────┐
  WASM FFI   C ABI
 ```
@@ -29,6 +29,8 @@ svg3dx-core (Rust)  →  几何指令序列 (JSON)
 不做网格、布尔实体运算或渲染——那是宿主（viewer / OCCT 等）的职责。
 
 **会话 API**：`DocumentSession`（WASM：`Svg3dxSession`，C：`svg3dx_session_*`）支持解析一次后改参重算，返回带稳定 `node_id` 的 `UpdateResult`（全量结果 + 节点 diff），供 viewer / studio 局部更新场景。
+
+**写回**：`DocumentBuilder`（默认草案 0.2）、`serialize_xml`、官方 `optimize_xml` / `optimize_document`（WASM：`optimizeXml`）。
 
 ## 仓库结构
 

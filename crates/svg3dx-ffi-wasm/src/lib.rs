@@ -3,10 +3,41 @@
 use std::collections::HashMap;
 
 use svg3dx_core::{
-    open_document_bytes, open_svg3dxz, parse_and_evaluate_with, to_json, update_to_json,
-    write_svg3dxz, DocumentSession, EvalOptions, Svg3dxPackage, UpdateResult, Value,
+    open_document_bytes, open_svg3dxz, optimize_xml, parse_and_evaluate_with, serialize_xml,
+    to_json, update_to_json, write_svg3dxz, DocumentSession, EvalOptions, Svg3dxPackage,
+    UpdateResult, Value,
 };
 use wasm_bindgen::prelude::*;
+
+/// Optimize an svg3dx document (parse → official optimize → serialize).
+/// Returns JSON: `{ xml, stats, changed }` (string, not a JS Map).
+#[wasm_bindgen(js_name = optimizeXml)]
+pub fn optimize_xml_js(input: &str) -> Result<String, JsValue> {
+    let (xml, stats) = optimize_xml(input).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let changed = stats.changed();
+    let payload = serde_json::json!({
+        "xml": xml,
+        "stats": {
+            "removedUses": stats.removed_uses,
+            "removedGroups": stats.removed_groups,
+            "removedContainers": stats.removed_containers,
+            "removedMaterials": stats.removed_materials,
+            "removedParams": stats.removed_params,
+            "removedStyles": stats.removed_styles,
+            "removedClassAttrs": stats.removed_class_attrs,
+            "removedFormAttrs": stats.removed_form_attrs,
+        },
+        "changed": changed,
+    });
+    serde_json::to_string(&payload).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Parse then serialize (pretty DOM round-trip) without optimize.
+#[wasm_bindgen(js_name = serializeXml)]
+pub fn serialize_xml_js(input: &str) -> Result<String, JsValue> {
+    let doc = svg3dx_core::parse_xml(input).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    Ok(serialize_xml(&doc))
+}
 
 #[wasm_bindgen]
 pub fn parse_svg3dx(input: &str) -> Result<JsValue, JsValue> {

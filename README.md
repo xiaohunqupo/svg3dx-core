@@ -21,7 +21,7 @@ Official **engine library** for svg3dx: parse and evaluate in Rust, then expose 
 
 ```
 svg3dx-core (Rust)  →  geometry instruction sequence (JSON)
-        │
+        │               also: Builder / serialize / optimize → XML
    ┌────┴────┐
  WASM FFI   C ABI
 ```
@@ -29,6 +29,8 @@ svg3dx-core (Rust)  →  geometry instruction sequence (JSON)
 No meshing, solid boolean kernels, or rendering — that belongs to the host (viewer / OCCT / etc.).
 
 **Session API:** `DocumentSession` (WASM: `Svg3dxSession`, C: `svg3dx_session_*`) parses once, then re-evaluates after param patches, returning an `UpdateResult` with stable `node_id`s (full result + node-level diffs) so viewer / studio can update the scene locally.
+
+**Write path:** `DocumentBuilder` (default draft 0.2), `serialize_xml`, and official `optimize_xml` / `optimize_document` (WASM: `optimizeXml`).
 
 ## Repository layout
 

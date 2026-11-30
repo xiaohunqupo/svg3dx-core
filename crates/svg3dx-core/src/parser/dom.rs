@@ -21,12 +21,19 @@ pub struct Document {
     /// id → element index path into the tree (for <s3dx:use> resolution).
     pub id_index: IndexMap<String, Vec<usize>>,
     pub class_rules: IndexMap<String, IndexMap<String, String>>,
+    /// Root-level namespace declarations: prefix → URI.
+    /// Empty-string key is the default `xmlns` (usually SVG).
+    pub xmlns: IndexMap<String, String>,
 }
 
 #[derive(Debug, Clone)]
 pub struct Element {
     pub ns: Namespace,
     pub name: String,
+    /// Namespace URI when known (required for faithful foreign-ns serialize).
+    pub ns_uri: Option<String>,
+    /// XML prefix when known (`acme` for `acme:nozzle`); `None` for default/unprefixed.
+    pub prefix: Option<String>,
     pub attrs: IndexMap<String, String>,
     pub children: Vec<Node>,
 }
@@ -45,6 +52,57 @@ pub enum Namespace {
 }
 
 impl Element {
+    pub fn new(ns: Namespace, name: impl Into<String>) -> Self {
+        let name = name.into();
+        let (ns_uri, prefix) = match ns {
+            Namespace::Svg => (Some(SVG_NS.to_string()), None),
+            Namespace::S3dx => (Some(S3DX_NS_0_2.to_string()), Some("s3dx".to_string())),
+            Namespace::Other => (None, None),
+        };
+        Self {
+            ns,
+            name,
+            ns_uri,
+            prefix,
+            attrs: IndexMap::new(),
+            children: Vec::new(),
+        }
+    }
+
+    pub fn svg(name: impl Into<String>) -> Self {
+        Self::new(Namespace::Svg, name)
+    }
+
+    pub fn s3dx(name: impl Into<String>) -> Self {
+        Self::new(Namespace::S3dx, name)
+    }
+
+    pub fn foreign(uri: impl Into<String>, prefix: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            ns: Namespace::Other,
+            name: name.into(),
+            ns_uri: Some(uri.into()),
+            prefix: Some(prefix.into()),
+            attrs: IndexMap::new(),
+            children: Vec::new(),
+        }
+    }
+
+    pub fn with_attr(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.attrs.insert(name.into(), value.into());
+        self
+    }
+
+    pub fn with_child(mut self, child: Element) -> Self {
+        self.children.push(Node::Element(child));
+        self
+    }
+
+    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+        self.children.push(Node::Text(text.into()));
+        self
+    }
+
     pub fn attr(&self, name: &str) -> Option<&str> {
         self.attrs.get(name).map(|s| s.as_str())
     }
@@ -82,6 +140,13 @@ impl Element {
             _ => None,
         })
     }
+
+    pub fn child_elements_mut(&mut self) -> impl Iterator<Item = &mut Element> {
+        self.children.iter_mut().filter_map(|n| match n {
+            Node::Element(e) => Some(e),
+            _ => None,
+        })
+    }
 }
 
 impl Document {
@@ -101,5 +166,24 @@ impl Document {
             }
         }
         None
+    }
+
+    /// Rebuild [`Self::id_index`] after structural edits.
+    pub fn reindex_ids(&mut self) {
+        self.id_index.clear();
+        index_ids(&self.root, &mut Vec::new(), &mut self.id_index);
+    }
+}
+
+pub(crate) fn index_ids(el: &Element, path: &mut Vec<usize>, index: &mut IndexMap<String, Vec<usize>>) {
+    if let Some(id) = el.id() {
+        index.insert(id.to_string(), path.clone());
+    }
+    for (i, child) in el.children.iter().enumerate() {
+        if let Node::Element(e) = child {
+            path.push(i);
+            index_ids(e, path, index);
+            path.pop();
+        }
     }
 }

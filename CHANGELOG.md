@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 `0.2.x` tracks svg3dx draft 0.2. The last number is the patch.
 
+## [Unreleased]
+
+### Added
+
+- Document write path: `serialize_xml`, `DocumentBuilder` (default `urn:s3dx:draft:0.2`), and DOM helpers on `Element`
+- Official `optimize_document` / `optimize_xml` (structural cleanup + explicit-`form` exclusivity; no reverse form inference; preserves metadata, foreign namespaces, animations, and `ref(#id)`)
+- Parser retains foreign namespace URI/prefix and root `xmlns` map for faithful round-trips
+- WASM: `optimizeXml`, `serializeXml`
+
 ## [0.2.0] - 2026-11-27
 
 Aligned with svg3dx draft 0.2. Draft 0.1 was never released; a 0.1 document is still accepted.

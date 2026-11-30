@@ -1,7 +1,10 @@
 use indexmap::IndexMap;
 use roxmltree::{Document as XmlDoc, Node};
 
-use super::dom::{is_s3dx_namespace, Document, Element, Namespace, Node as DomNode, S3DX_NS_0_1, SVG_NS};
+use super::dom::{
+    index_ids, is_s3dx_namespace, Document, Element, Namespace, Node as DomNode, S3DX_NS_0_1,
+    SVG_NS,
+};
 use crate::error::{Error, Result};
 
 pub fn parse_xml(input: &str) -> Result<Document> {
@@ -15,6 +18,26 @@ pub fn parse_xml(input: &str) -> Result<Document> {
         .attribute("svg3d")
         .map(|v| v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
+
+    let mut xmlns = IndexMap::new();
+    for ns in root_node.namespaces() {
+        let prefix = ns.name().unwrap_or("").to_string();
+        xmlns.insert(prefix, ns.uri().to_string());
+    }
+    // Fallback: some hosts put xmlns as attributes.
+    for attr in root_node.attributes() {
+        let name = attr.name();
+        if name == "xmlns" {
+            xmlns.entry(String::new()).or_insert_with(|| attr.value().to_string());
+        } else if let Some(prefix) = name.strip_prefix("xmlns:") {
+            xmlns
+                .entry(prefix.to_string())
+                .or_insert_with(|| attr.value().to_string());
+        }
+    }
+    if !xmlns.contains_key("") {
+        xmlns.insert(String::new(), SVG_NS.to_string());
+    }
 
     // roxmltree stores xmlns declarations in `namespaces()`, not as normal attributes.
     let s3dx_ns = root_node
@@ -36,24 +59,42 @@ pub fn parse_xml(input: &str) -> Result<Document> {
         .unwrap_or_else(|| S3DX_NS_0_1.to_string());
 
     let class_rules = collect_class_rules(&root_node);
-    let root = convert_element(root_node)?;
+    let root = convert_element(root_node, &s3dx_ns)?;
     let mut doc = Document {
         svg3d,
         s3dx_ns,
         root,
         id_index: IndexMap::new(),
         class_rules,
+        xmlns,
     };
     index_ids(&doc.root, &mut Vec::new(), &mut doc.id_index);
     Ok(doc)
 }
 
-fn convert_element(node: Node<'_, '_>) -> Result<Element> {
-    let ns = match node.tag_name().namespace() {
-        Some(uri) if is_s3dx_namespace(uri) => Namespace::S3dx,
-        Some(SVG_NS) | None => Namespace::Svg,
-        Some(_) => Namespace::Other,
+fn convert_element(node: Node<'_, '_>, s3dx_ns: &str) -> Result<Element> {
+    let tag_ns = node.tag_name().namespace();
+    let (ns, ns_uri, prefix) = match tag_ns {
+        Some(uri) if is_s3dx_namespace(uri) => (
+            Namespace::S3dx,
+            Some(uri.to_string()),
+            Some("s3dx".to_string()),
+        ),
+        Some(SVG_NS) | None => (Namespace::Svg, Some(SVG_NS.to_string()), None),
+        Some(uri) => {
+            let prefix = node
+                .lookup_prefix(uri)
+                .map(|p| p.to_string())
+                .or_else(|| {
+                    // Prefer a prefix declared on this node / ancestors via namespaces().
+                    node.namespaces()
+                        .find(|n| n.uri() == uri)
+                        .and_then(|n| n.name().map(|p| p.to_string()))
+                });
+            (Namespace::Other, Some(uri.to_string()), prefix)
+        }
     };
+
     let mut attrs = IndexMap::new();
     for attr in node.attributes() {
         // Unprefixed attrs keep local names. s3dx-namespaced attrs (e.g. s3dx:transform)
@@ -68,7 +109,7 @@ fn convert_element(node: Node<'_, '_>) -> Result<Element> {
     let mut children = Vec::new();
     for child in node.children() {
         if child.is_element() {
-            children.push(DomNode::Element(convert_element(child)?));
+            children.push(DomNode::Element(convert_element(child, s3dx_ns)?));
         } else if child.is_text() {
             let t = child.text().unwrap_or("").to_string();
             if !t.trim().is_empty() {
@@ -76,25 +117,19 @@ fn convert_element(node: Node<'_, '_>) -> Result<Element> {
             }
         }
     }
-    Ok(Element {
+    let mut el = Element {
         ns,
         name: node.tag_name().name().to_string(),
+        ns_uri,
+        prefix,
         attrs,
         children,
-    })
-}
-
-fn index_ids(el: &Element, path: &mut Vec<usize>, index: &mut IndexMap<String, Vec<usize>>) {
-    if let Some(id) = el.id() {
-        index.insert(id.to_string(), path.clone());
+    };
+    // Keep s3dx URI aligned with document binding when missing.
+    if el.ns == Namespace::S3dx && el.ns_uri.is_none() {
+        el.ns_uri = Some(s3dx_ns.to_string());
     }
-    for (i, child) in el.children.iter().enumerate() {
-        if let DomNode::Element(e) = child {
-            path.push(i);
-            index_ids(e, path, index);
-            path.pop();
-        }
-    }
+    Ok(el)
 }
 
 /// Simplified CSS subset: `:root` and `.classname` rules (custom props + presentation).
@@ -110,14 +145,16 @@ fn collect_style_recursive(
     rules: &mut IndexMap<String, IndexMap<String, String>>,
 ) {
     if node.is_element() && node.tag_name().name() == "style" {
-        if let Some(text) = node.text() {
-            parse_style_block(text, rules);
-        }
-        // also concatenate child text nodes
+        // Prefer concatenated child text (covers split text nodes); fall back to node.text().
         let mut buf = String::new();
         for c in node.children() {
             if c.is_text() {
                 buf.push_str(c.text().unwrap_or(""));
+            }
+        }
+        if buf.is_empty() {
+            if let Some(text) = node.text() {
+                buf.push_str(text);
             }
         }
         if !buf.is_empty() {
@@ -131,7 +168,7 @@ fn collect_style_recursive(
     }
 }
 
-fn parse_style_block(text: &str, rules: &mut IndexMap<String, IndexMap<String, String>>) {
+pub(crate) fn parse_style_block(text: &str, rules: &mut IndexMap<String, IndexMap<String, String>>) {
     // strip comments
     let mut cleaned = String::new();
     let mut chars = text.chars().peekable();
@@ -188,7 +225,7 @@ fn parse_style_block(text: &str, rules: &mut IndexMap<String, IndexMap<String, S
 }
 
 /// Parse CSS declarations; keep original property names (`--D`, `fill`, …).
-fn parse_style_decls(body: &str) -> IndexMap<String, String> {
+pub(crate) fn parse_style_decls(body: &str) -> IndexMap<String, String> {
     let mut out = IndexMap::new();
     for decl in body.split(';') {
         let decl = decl.trim();
@@ -206,6 +243,17 @@ fn parse_style_decls(body: &str) -> IndexMap<String, String> {
         out.insert(name.to_string(), value.to_string());
     }
     out
+}
+
+/// Collect text from a `<style>` DOM element.
+pub fn style_element_text(el: &Element) -> String {
+    let mut buf = String::new();
+    for child in &el.children {
+        if let DomNode::Text(t) = child {
+            buf.push_str(t);
+        }
+    }
+    buf
 }
 
 #[cfg(test)]
@@ -238,5 +286,36 @@ mod tests {
         let box_el = doc.root.child_elements().find(|e| e.is_s3dx("box")).unwrap();
         assert!(box_el.s3dx_attr("transform").is_some());
         assert!(box_el.attr("transform").is_none());
+        assert!(doc.xmlns.contains_key("s3dx"));
+    }
+
+    #[test]
+    fn foreign_ns_uri_preserved() {
+        let doc = parse_xml(
+            r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
+                 xmlns:s3dx="urn:s3dx:draft:0.1"
+                 xmlns:acme="urn:acme:equipment:1.0">
+               <metadata>
+                 <acme:profile version="1.0"/>
+               </metadata>
+             </svg>"##,
+        )
+        .unwrap();
+        let meta = doc
+            .root
+            .child_elements()
+            .find(|e| e.is_svg("metadata"))
+            .unwrap();
+        let profile = meta
+            .child_elements()
+            .find(|e| e.name == "profile")
+            .unwrap();
+        assert_eq!(profile.ns, Namespace::Other);
+        assert_eq!(profile.ns_uri.as_deref(), Some("urn:acme:equipment:1.0"));
+        assert_eq!(profile.prefix.as_deref(), Some("acme"));
+        assert_eq!(
+            doc.xmlns.get("acme").map(String::as_str),
+            Some("urn:acme:equipment:1.0")
+        );
     }
 }
