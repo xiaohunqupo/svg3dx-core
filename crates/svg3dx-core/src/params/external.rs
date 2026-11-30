@@ -1,16 +1,16 @@
+use super::expr::contains_math_or_var_call;
 use super::types::Value;
 use crate::parser::Document;
 use std::collections::{HashMap, HashSet};
 
 /// Whether a CSS custom-property declaration is a direct literal
-/// (no `var()` / `calc()`), eligible as an externalizable `:root` param.
+/// (no `var()` / math function call), eligible as an externalizable `:root` param.
 pub fn is_direct_param_value(raw: &str) -> bool {
     let s = raw.trim();
     if s.is_empty() {
         return false;
     }
-    let lower = s.to_ascii_lowercase();
-    !lower.contains("var(") && !lower.contains("calc(")
+    !contains_math_or_var_call(&s.to_ascii_lowercase())
 }
 
 /// Bare names of `:root` custom properties that accept external overrides,
@@ -77,6 +77,7 @@ mod tests {
                  :root {
                    --H: 100;
                    --D: calc(var(--H) - 20);
+                   --W: min(10, 20);
                    --Label: hello;
                  }
                  .tanks { --R: 50; }
@@ -88,6 +89,21 @@ mod tests {
         assert!(names.contains("H"));
         assert!(names.contains("Label"));
         assert!(!names.contains("D"));
+        assert!(!names.contains("W"));
         assert!(!names.contains("R"));
+    }
+
+    #[test]
+    fn substring_lookalikes_remain_direct() {
+        // Must not treat `cosign(` / `modulate(` as math calls.
+        assert!(is_direct_param_value("cosign(1)"));
+        assert!(is_direct_param_value("modulate(2)"));
+        assert!(is_direct_param_value("foo-sin(1)"));
+        assert!(!is_direct_param_value("sign(1)"));
+        assert!(!is_direct_param_value("mod(7, 3)"));
+        assert!(!is_direct_param_value("sin(90)"));
+        // Unary minus before a call is still a math expression.
+        assert!(!is_direct_param_value("-sin(90)"));
+        assert!(!is_direct_param_value("-var(--H)"));
     }
 }

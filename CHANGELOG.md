@@ -9,8 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Expression evaluator rejects non-finite results from `min` / `max` / `clamp` / arithmetic (and NaN args that Rust `f64::min`/`max` would otherwise ignore); `NaN` comparisons are always false; `infinity = infinity` holds
+
 ### Added
 
+- CSS Values Level 4 math functions in the expression evaluator (`min` / `max` / `clamp` / `round` / `mod` / `rem` / trig / `pow` / `sqrt` / `hypot` / `log` / `exp` / `abs` / `sign`, plus `e` / `pi` / angle units); unitless trig arguments are degrees
 - Document write path: `serialize_xml`, `DocumentBuilder` (default `urn:s3dx:draft:0.2`), and DOM helpers on `Element`
 - Official `optimize_document` / `optimize_xml` (structural cleanup + explicit-`form` exclusivity; no reverse form inference; preserves metadata, foreign namespaces, animations, and `ref(#id)`)
 - Parser retains foreign namespace URI/prefix and root `xmlns` map for faithful round-trips

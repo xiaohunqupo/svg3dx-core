@@ -156,3 +156,31 @@ fn evaluate_curve_and_construct_samples() {
         eprintln!("skip: no official samples found (set SVG3DX_ROOT)");
     }
 }
+
+#[test]
+fn evaluate_draft_0_2_math_expr() {
+    let Some(text) = load_sample("draft-0.2-math-expr.svg3dx") else {
+        return;
+    };
+    let result = parse_and_evaluate(&text).expect("evaluate math-expr");
+    assert!(
+        result.warnings.is_empty(),
+        "unexpected warnings: {:?}",
+        result.warnings
+    );
+    let all: Vec<_> = result.instructions.iter().flat_map(|i| flatten(i)).collect();
+    let cylinders = all
+        .iter()
+        .filter(|i| {
+            matches!(
+                i,
+                GeometryInstruction::Primitive {
+                    kind: PrimitiveKind::Cylinder,
+                    ..
+                }
+            )
+        })
+        .count();
+    // 1 hub + N posts (default --N: 6)
+    assert_eq!(cylinders, 7, "expected hub + 6 posts, got {cylinders}");
+}
