@@ -575,8 +575,16 @@ fn eval_node(
             push_element_scope(scope, el);
             let local_xf = parse_transform_attr(el, scope, warnings);
             let child_world = local_xf.then(world_xf);
+            // Named nested groups keep a full path id (`parent/child`), matching
+            // anonymous `g:n` and documentChain's `root/…` walk. Bare `id` alone
+            // cannot be resolved under a model use whose href root is the parent.
             let (node_id, mut child_path) = if let Some(id) = el.id() {
-                (id.to_string(), path.child_prefix(id))
+                let node_id = if path.prefix().is_empty() {
+                    id.to_string()
+                } else {
+                    format!("{}/{}", path.prefix(), id)
+                };
+                (node_id, path.child_prefix(id))
             } else {
                 let id = path.next("g");
                 (id.clone(), path.under(&id))
