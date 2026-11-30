@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-30
+
 ### Fixed
 
 - Expression evaluator rejects non-finite results from `min` / `max` / `clamp` / arithmetic (and NaN args that Rust `f64::min`/`max` would otherwise ignore); `NaN` comparisons are always false; `infinity = infinity` holds
@@ -34,4 +36,5 @@ Aligned with svg3dx draft 0.2. Draft 0.1 was never released; a 0.1 document is s
 
 - `<s3dx:exp>` parameter overrides. Expressions are written on primitive attributes (`var(--*)`, `calc(...)`). A leftover `<s3dx:exp>` node is ignored like any other unrecognized node.
 
+[0.2.1]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.1.2...v0.2.0
