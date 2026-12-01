@@ -5,7 +5,9 @@ mod path;
 pub use path::PathCtx;
 
 use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::ops::ControlFlow;
 
 use crate::error::{Error, Result};
 use crate::geometry::primitives::{filter_params, is_meta_attr, known_attrs};
@@ -42,150 +44,380 @@ impl Default for EvalOptions {
     }
 }
 
+/// Host-visible evaluation phase for progressive loading UI.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum EvalPhase {
+    Evaluating,
+    Done,
+}
+
+/// One top-level instruction batch from progressive evaluation.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EvalBatch {
+    pub instructions: Vec<GeometryInstruction>,
+    pub group_id: Option<String>,
+    pub index: usize,
+    pub total_hint: Option<usize>,
+    pub phase: EvalPhase,
+}
+
+/// Evaluate the full document synchronously (same as draining progressive).
 pub fn evaluate_document(doc: &Document, opts: EvalOptions) -> Result<EvaluationResult> {
-    if !doc.svg3d {
-        return Err(Error::Svg3dDisabled);
-    }
+    evaluate_document_progressive(doc, opts, |_| ControlFlow::Continue(()))
+}
 
-    let mut warnings = Vec::new();
-    if doc.s3dx_ns == S3DX_NS_0_1 && document_uses_point_features(&doc.root) {
-        warnings.push(
-            "document uses urn:s3dx:draft:0.1 with s3dx:point or ref(#id); prefer urn:s3dx:draft:0.2"
-                .into(),
-        );
-    }
-    let mut scope = ParamScope::new();
-    let (external, rejected) = crate::params::filter_external_params(doc, opts.external);
-    for key in rejected {
-        warnings.push(format!(
-            "external param '{key}' ignored: only direct :root literals may be passed externally"
-        ));
-    }
-    scope.set_external(external);
-
-    let mut class_map = HashMap::new();
-    for (class, props) in &doc.class_rules {
-        let mut parsed = IndexMap::new();
-        for (k, v) in props {
-            parsed.insert(k.clone(), Value::parse_literal(v));
+/// Evaluate top-level emit units one batch at a time via callback.
+///
+/// Prefer [`ProgressiveEvalState`] when the host must yield to the event loop
+/// between batches (browser). Returning [`ControlFlow::Break`] stops further
+/// emit; materials/animations are still finalized on the partial result.
+pub fn evaluate_document_progressive(
+    doc: &Document,
+    opts: EvalOptions,
+    mut on_batch: impl FnMut(EvalBatch) -> ControlFlow<()>,
+) -> Result<EvaluationResult> {
+    let mut state = ProgressiveEvalState::begin(doc, opts)?;
+    loop {
+        match state.next_batch(doc)? {
+            None => break,
+            Some(batch) => {
+                let done = batch.phase == EvalPhase::Done;
+                if matches!(on_batch(batch), ControlFlow::Break(())) || done {
+                    if !done {
+                        // Host cancelled mid-stream — finalize partial result.
+                        let _ = state.finalize(doc)?;
+                    }
+                    break;
+                }
+            }
         }
-        class_map.insert(class.clone(), parsed);
     }
-    scope.set_class_rules(class_map);
+    state
+        .take_result()
+        .ok_or_else(|| Error::Internal("progressive eval produced no result".into()))
+}
 
-    let models = collect_models(doc, &mut scope, &mut warnings, opts.model.as_deref());
-    // Live eval: only groups referenced by the active model, plus any
-    // host-requested `extra_defs` (on-demand preview of unused definitions).
-    let reachable = reachable_group_ids(models.iter().filter(|m| m.active));
-    let extra: HashSet<String> = opts.extra_defs.iter().cloned().collect();
+#[derive(Debug, Clone, Copy)]
+enum EmitUnit {
+    NamedDefs { id_index: usize },
+    RootG { child_index: usize },
+}
 
-    let mut group_cache: HashMap<String, Vec<GeometryInstruction>> = HashMap::new();
-    let mut visiting = HashSet::new();
+/// Steppable evaluation for progressive hosts (parse once, `next_batch` per frame).
+pub struct ProgressiveEvalState {
+    retain_inactive: bool,
+    scope: ParamScope,
+    models: Vec<ModelDesc>,
+    warnings: Vec<String>,
+    materials: Vec<MaterialDesc>,
+    animations: Vec<crate::animation::AnimationDesc>,
+    group_cache: HashMap<String, Vec<GeometryInstruction>>,
+    visiting: HashSet<String>,
+    emit_ids: Vec<String>,
+    extras_set: HashSet<String>,
+    reachable: HashSet<String>,
+    extra: HashSet<String>,
+    units: Vec<EmitUnit>,
+    unit_cursor: usize,
+    batch_index: usize,
+    instructions: Vec<GeometryInstruction>,
+    root_scope_open: bool,
+    root_path: PathCtx,
+    finished: bool,
+    result: Option<EvaluationResult>,
+}
 
-    push_root_scope(&mut scope, &doc.root);
+impl ProgressiveEvalState {
+    pub fn begin(doc: &Document, opts: EvalOptions) -> Result<Self> {
+        if !doc.svg3d {
+            return Err(Error::Svg3dDisabled);
+        }
 
-    for el in doc.root.child_elements() {
-        if el.is_svg("defs") {
-            push_element_scope(&mut scope, el);
-            for child in el.child_elements() {
-                if child.is_svg("g") {
-                    if let Some(id) = child.id() {
-                        if reachable.is_empty()
-                            || reachable.contains(id)
-                            || extra.contains(id)
-                        {
-                            let mut path = PathCtx::named(id);
-                            let inst = eval_group(
-                                child,
-                                doc,
-                                &mut scope,
-                                Mat4x3::identity(),
-                                Mat4x3::identity(),
-                                &mut path,
-                                &mut warnings,
-                                &mut group_cache,
-                                &mut visiting,
-                            );
-                            group_cache.insert(id.to_string(), inst);
-                        }
+        let mut warnings = Vec::new();
+        if doc.s3dx_ns == S3DX_NS_0_1 && document_uses_point_features(&doc.root) {
+            warnings.push(
+                "document uses urn:s3dx:draft:0.1 with s3dx:point or ref(#id); prefer urn:s3dx:draft:0.2"
+                    .into(),
+            );
+        }
+        let mut scope = ParamScope::new();
+        let (external, rejected) = crate::params::filter_external_params(doc, opts.external);
+        for key in rejected {
+            warnings.push(format!(
+                "external param '{key}' ignored: only direct :root literals may be passed externally"
+            ));
+        }
+        scope.set_external(external);
+
+        let mut class_map = HashMap::new();
+        for (class, props) in &doc.class_rules {
+            let mut parsed = IndexMap::new();
+            for (k, v) in props {
+                parsed.insert(k.clone(), Value::parse_literal(v));
+            }
+            class_map.insert(class.clone(), parsed);
+        }
+        scope.set_class_rules(class_map);
+
+        let models = collect_models(doc, &mut scope, &mut warnings, opts.model.as_deref());
+        let reachable = reachable_group_ids(models.iter().filter(|m| m.active));
+        let extra: HashSet<String> = opts.extra_defs.iter().cloned().collect();
+
+        push_root_scope(&mut scope, &doc.root);
+
+        let mut emit_ids: Vec<String> = Vec::new();
+        let mut emit_seen = HashSet::new();
+        for model in models.iter().filter(|m| m.active) {
+            for u in &model.uses {
+                if emit_seen.insert(u.group_id.clone()) {
+                    emit_ids.push(u.group_id.clone());
+                }
+            }
+        }
+        let mut extras: Vec<String> = extra
+            .iter()
+            .filter(|id| !emit_seen.contains(*id))
+            .cloned()
+            .collect();
+        extras.sort();
+        let extras_set: HashSet<String> = extras.iter().cloned().collect();
+        for id in &extras {
+            emit_seen.insert(id.clone());
+            emit_ids.push(id.clone());
+        }
+
+        let mut units: Vec<EmitUnit> = (0..emit_ids.len())
+            .map(|id_index| EmitUnit::NamedDefs { id_index })
+            .collect();
+        if models.is_empty() {
+            for (child_index, node) in doc.root.children.iter().enumerate() {
+                if let DomNode::Element(el) = node {
+                    if el.is_svg("g") {
+                        units.push(EmitUnit::RootG { child_index });
                     }
                 }
             }
-            scope.pop_node();
         }
+
+        // Materials / animations are DOM walks — available before geometry batches.
+        let materials = collect_materials(doc, &mut warnings);
+        let animations = crate::animation::collect_animations(doc, &mut warnings);
+
+        Ok(Self {
+            retain_inactive: opts.retain_inactive,
+            scope,
+            models,
+            warnings,
+            materials,
+            animations,
+            group_cache: HashMap::new(),
+            visiting: HashSet::new(),
+            emit_ids,
+            extras_set,
+            reachable,
+            extra,
+            units,
+            unit_cursor: 0,
+            batch_index: 0,
+            instructions: Vec::new(),
+            root_scope_open: true,
+            root_path: PathCtx::root(),
+            finished: false,
+            result: None,
+        })
     }
 
-    let mut instructions = Vec::new();
-    let mut emitted = HashSet::new();
-    // Emit unique groups used by the active model (library). Host applies each
-    // `<s3dx:use>` transform when composing the view.
-    for model in models.iter().filter(|m| m.active) {
-        for u in &model.uses {
-            if emitted.insert(u.group_id.clone()) {
-                if let Some(geom) = group_cache.get(&u.group_id) {
-                    let styles = group_styles(doc, &u.group_id, &scope);
-                    let local_xf =
-                        named_group_local_xf(doc, &u.group_id, &mut scope, &mut warnings);
-                    instructions.push(GeometryInstruction::Group {
-                        node_id: u.group_id.clone(),
-                        id: Some(u.group_id.clone()),
-                        styles,
-                        children: geom.clone(),
-                        transform: local_xf,
-                        inactive: false,
-                    });
-                } else if let Some(el) = doc.find_by_id(&u.group_id) {
-                    let mut path = PathCtx::named(&u.group_id);
-                    let geom = eval_group(
-                        el,
-                        doc,
-                        &mut scope,
-                        Mat4x3::identity(),
-                                Mat4x3::identity(),
-                        &mut path,
-                        &mut warnings,
-                        &mut group_cache,
-                        &mut visiting,
-                    );
-                    group_cache.insert(u.group_id.clone(), geom.clone());
-                    let styles = {
-                        push_element_scope(&mut scope, el);
-                        let s = scope.resolved_styles();
-                        scope.pop_node();
-                        s
-                    };
-                    let local_xf =
-                        named_group_local_xf(doc, &u.group_id, &mut scope, &mut warnings);
-                    instructions.push(GeometryInstruction::Group {
-                        node_id: u.group_id.clone(),
-                        id: Some(u.group_id.clone()),
+    pub fn total_hint(&self) -> usize {
+        self.units.len()
+    }
+
+    pub fn models(&self) -> &[ModelDesc] {
+        &self.models
+    }
+
+    pub fn materials(&self) -> &[MaterialDesc] {
+        &self.materials
+    }
+
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.finished
+    }
+
+    pub fn take_result(&mut self) -> Option<EvaluationResult> {
+        self.result.take()
+    }
+
+    pub fn result(&self) -> Option<&EvaluationResult> {
+        self.result.as_ref()
+    }
+
+    /// Evaluate and return the next batch. Returns `None` only after a prior
+    /// `Done` batch was already returned (or after [`Self::finalize`]).
+    pub fn next_batch(&mut self, doc: &Document) -> Result<Option<EvalBatch>> {
+        if self.finished {
+            return Ok(None);
+        }
+        let total_hint = Some(self.units.len());
+
+        while self.unit_cursor < self.units.len() {
+            let unit = self.units[self.unit_cursor];
+            self.unit_cursor += 1;
+            let Some(batch) = self.emit_unit(doc, unit, total_hint)? else {
+                continue;
+            };
+            return Ok(Some(batch));
+        }
+
+        self.finalize(doc)?;
+        Ok(Some(EvalBatch {
+            instructions: Vec::new(),
+            group_id: None,
+            index: self.batch_index,
+            total_hint,
+            phase: EvalPhase::Done,
+        }))
+    }
+
+    fn emit_unit(
+        &mut self,
+        doc: &Document,
+        unit: EmitUnit,
+        total_hint: Option<usize>,
+    ) -> Result<Option<EvalBatch>> {
+        let (group_id, mut one) = match unit {
+            EmitUnit::NamedDefs { id_index } => {
+                let id = self.emit_ids[id_index].clone();
+                let Some(inst) = ensure_named_group_instruction(
+                    &id,
+                    doc,
+                    &mut self.scope,
+                    &mut self.warnings,
+                    &mut self.group_cache,
+                    &mut self.visiting,
+                    &self.reachable,
+                    &self.extra,
+                ) else {
+                    if self.extras_set.contains(&id) {
+                        self.warnings
+                            .push(format!("extra defs group '{id}' not found"));
+                    } else {
+                        self.warnings
+                            .push(format!("model references missing group '{id}'"));
+                    }
+                    return Ok(None);
+                };
+                (Some(id), inst)
+            }
+            EmitUnit::RootG { child_index } => {
+                let DomNode::Element(el) = &doc.root.children[child_index] else {
+                    return Ok(None);
+                };
+                let (node_id, mut path) = if let Some(id) = el.id() {
+                    (id.to_string(), PathCtx::named(id))
+                } else {
+                    let id = self.root_path.next("g");
+                    (id.clone(), PathCtx::named(&id))
+                };
+                let geom = eval_group(
+                    el,
+                    doc,
+                    &mut self.scope,
+                    Mat4x3::identity(),
+                    Mat4x3::identity(),
+                    &mut path,
+                    &mut self.warnings,
+                    &mut self.group_cache,
+                    &mut self.visiting,
+                );
+                let (styles, local_xf) = {
+                    push_element_scope(&mut self.scope, el);
+                    let s = self.scope.resolved_styles();
+                    let xf = parse_transform_attr(el, &self.scope, &mut self.warnings);
+                    self.scope.pop_node();
+                    (s, xf)
+                };
+                let group_id = el.id().map(|s| s.to_string());
+                (
+                    group_id.clone(),
+                    GeometryInstruction::Group {
+                        node_id,
+                        id: group_id,
                         styles,
                         children: geom,
                         transform: local_xf,
                         inactive: false,
-                    });
-                } else {
-                    warnings.push(format!("model references missing group '{}'", u.group_id));
-                }
+                    },
+                )
             }
+        };
+
+        if !self.retain_inactive {
+            strip_inactive_groups(&mut one);
         }
+        self.instructions.push(one.clone());
+        let batch = EvalBatch {
+            instructions: vec![one],
+            group_id,
+            index: self.batch_index,
+            total_hint,
+            phase: EvalPhase::Evaluating,
+        };
+        self.batch_index += 1;
+        Ok(Some(batch))
     }
 
-    let mut extras: Vec<String> = extra.into_iter().filter(|id| !emitted.contains(id)).collect();
-    extras.sort();
-    for id in extras {
-        let Some(geom) = group_cache.get(&id) else {
-            if doc.find_by_id(&id).is_none() {
-                warnings.push(format!("extra defs group '{id}' not found"));
-            }
-            continue;
+    /// Force completion (materials/animations) even if units remain.
+    pub fn finalize(&mut self, doc: &Document) -> Result<EvaluationResult> {
+        if let Some(result) = &self.result {
+            return Ok(result.clone());
+        }
+        if self.root_scope_open {
+            self.scope.pop_node();
+            self.root_scope_open = false;
+        }
+        let _ = doc;
+        let active_model = self
+            .models
+            .iter()
+            .find(|m| m.active)
+            .map(|m| m.id.clone())
+            .or_else(|| self.models.first().map(|m| m.id.clone()));
+        let result = EvaluationResult {
+            instructions: self.instructions.clone(),
+            models: self.models.clone(),
+            materials: self.materials.clone(),
+            active_model,
+            warnings: self.warnings.clone(),
+            animations: self.animations.clone(),
         };
-        let styles = group_styles(doc, &id, &scope);
-        let local_xf = named_group_local_xf(doc, &id, &mut scope, &mut warnings);
-        emitted.insert(id.clone());
-        instructions.push(GeometryInstruction::Group {
-            node_id: id.clone(),
-            id: Some(id),
+        self.finished = true;
+        self.result = Some(result.clone());
+        Ok(result)
+    }
+}
+
+/// Eval (or reuse cache for) a named defs `<g>`, under `<defs>` parent scope.
+fn ensure_named_group_instruction(
+    id: &str,
+    doc: &Document,
+    scope: &mut ParamScope,
+    warnings: &mut Vec<String>,
+    group_cache: &mut HashMap<String, Vec<GeometryInstruction>>,
+    visiting: &mut HashSet<String>,
+    reachable: &HashSet<String>,
+    extra: &HashSet<String>,
+) -> Option<GeometryInstruction> {
+    if let Some(geom) = group_cache.get(id) {
+        let styles = group_styles(doc, id, scope);
+        let local_xf = named_group_local_xf(doc, id, scope, warnings);
+        return Some(GeometryInstruction::Group {
+            node_id: id.to_string(),
+            id: Some(id.to_string()),
             styles,
             children: geom.clone(),
             transform: local_xf,
@@ -193,70 +425,86 @@ pub fn evaluate_document(doc: &Document, opts: EvalOptions) -> Result<Evaluation
         });
     }
 
-    if models.is_empty() {
-        let mut root_path = PathCtx::root();
-        for el in doc.root.child_elements() {
-            if el.is_svg("g") {
-                let (node_id, mut path) = if let Some(id) = el.id() {
-                    (id.to_string(), PathCtx::named(id))
-                } else {
-                    let id = root_path.next("g");
-                    (id.clone(), PathCtx::named(&id))
-                };
-                let geom = eval_group(
-                    el,
-                    doc,
-                    &mut scope,
-                    Mat4x3::identity(),
-                                Mat4x3::identity(),
-                    &mut path,
-                    &mut warnings,
-                    &mut group_cache,
-                    &mut visiting,
-                );
-                let (styles, local_xf) = {
-                    push_element_scope(&mut scope, el);
-                    let s = scope.resolved_styles();
-                    let xf = parse_transform_attr(el, &scope, &mut warnings);
-                    scope.pop_node();
-                    (s, xf)
-                };
-                instructions.push(GeometryInstruction::Group {
-                    node_id,
-                    id: el.id().map(|s| s.to_string()),
-                    styles,
-                    children: geom,
-                    transform: local_xf,
-                    inactive: false,
-                });
+    for el in doc.root.child_elements() {
+        if !el.is_svg("defs") {
+            continue;
+        }
+        push_element_scope(scope, el);
+        for child in el.child_elements() {
+            if !child.is_svg("g") {
+                continue;
             }
+            let Some(child_id) = child.id() else {
+                continue;
+            };
+            if child_id != id {
+                continue;
+            }
+            if !(reachable.is_empty() || reachable.contains(child_id) || extra.contains(child_id)) {
+                scope.pop_node();
+                return None;
+            }
+            let mut path = PathCtx::named(child_id);
+            let geom = eval_group(
+                child,
+                doc,
+                scope,
+                Mat4x3::identity(),
+                Mat4x3::identity(),
+                &mut path,
+                warnings,
+                group_cache,
+                visiting,
+            );
+            group_cache.insert(child_id.to_string(), geom.clone());
+            let styles = {
+                push_element_scope(scope, child);
+                let s = scope.resolved_styles();
+                scope.pop_node();
+                s
+            };
+            let local_xf = named_group_local_xf(doc, child_id, scope, warnings);
+            scope.pop_node();
+            return Some(GeometryInstruction::Group {
+                node_id: child_id.to_string(),
+                id: Some(child_id.to_string()),
+                styles,
+                children: geom,
+                transform: local_xf,
+                inactive: false,
+            });
         }
+        scope.pop_node();
     }
 
-    scope.pop_node();
-
-    let active_model = models
-        .iter()
-        .find(|m| m.active)
-        .map(|m| m.id.clone())
-        .or_else(|| models.first().map(|m| m.id.clone()));
-
-    let materials = collect_materials(doc, &mut warnings);
-    let animations = crate::animation::collect_animations(doc, &mut warnings);
-
-    if !opts.retain_inactive {
-        for inst in &mut instructions {
-            strip_inactive_groups(inst);
-        }
-    }
-
-    Ok(EvaluationResult {
-        instructions,
-        models,
-        materials,
-        active_model,
+    let el = doc.find_by_id(id)?;
+    let mut path = PathCtx::named(id);
+    let geom = eval_group(
+        el,
+        doc,
+        scope,
+        Mat4x3::identity(),
+        Mat4x3::identity(),
+        &mut path,
         warnings,
-        animations,
+        group_cache,
+        visiting,
+    );
+    group_cache.insert(id.to_string(), geom.clone());
+    let styles = {
+        push_element_scope(scope, el);
+        let s = scope.resolved_styles();
+        scope.pop_node();
+        s
+    };
+    let local_xf = named_group_local_xf(doc, id, scope, warnings);
+    Some(GeometryInstruction::Group {
+        node_id: id.to_string(),
+        id: Some(id.to_string()),
+        styles,
+        children: geom,
+        transform: local_xf,
+        inactive: false,
     })
 }
 

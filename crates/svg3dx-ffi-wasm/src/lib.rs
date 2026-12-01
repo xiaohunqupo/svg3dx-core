@@ -114,6 +114,124 @@ impl Svg3dxSession {
         })
     }
 
+    /// Parse and begin progressive evaluation. Call `nextBatch` until `phase === "done"`,
+    /// then `finishProgressive`.
+    #[wasm_bindgen(js_name = beginOpenProgressive)]
+    pub fn begin_open_progressive(
+        input: &str,
+        params_json: &str,
+        model: Option<String>,
+        retain_inactive: Option<bool>,
+        extra_defs_json: Option<String>,
+    ) -> Result<Svg3dxSession, JsValue> {
+        let params = parse_params_json(params_json)?;
+        let extra_defs = parse_string_array_json(extra_defs_json.as_deref())?;
+        let inner = DocumentSession::begin_open_progressive_with(
+            input,
+            params,
+            model,
+            retain_inactive.unwrap_or(false),
+            extra_defs,
+        )
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(Self {
+            inner,
+            last_update: None,
+        })
+    }
+
+    /// Models for the in-flight progressive evaluation (empty array if idle).
+    #[wasm_bindgen(js_name = progressiveModels)]
+    pub fn progressive_models(&self) -> Result<JsValue, JsValue> {
+        let models = self.inner.progressive_models().unwrap_or(&[]);
+        serde_wasm_bindgen::to_value(models).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = progressiveMaterials)]
+    pub fn progressive_materials(&self) -> Result<JsValue, JsValue> {
+        let materials = self.inner.progressive_materials().unwrap_or(&[]);
+        serde_wasm_bindgen::to_value(materials).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = progressiveWarnings)]
+    pub fn progressive_warnings(&self) -> Result<JsValue, JsValue> {
+        let warnings = self.inner.progressive_warnings().unwrap_or(&[]);
+        serde_wasm_bindgen::to_value(warnings).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Planned batch count, or `undefined` when idle.
+    #[wasm_bindgen(js_name = progressiveTotalHint)]
+    pub fn progressive_total_hint(&self) -> Option<f64> {
+        self.inner
+            .progressive_total_hint()
+            .map(|n| n as f64)
+    }
+
+    /// Next evaluation batch as a JS object, or `null` when idle.
+    #[wasm_bindgen(js_name = nextBatch)]
+    pub fn next_batch(&mut self) -> Result<JsValue, JsValue> {
+        match self
+            .inner
+            .next_eval_batch()
+            .map_err(|e| JsValue::from_str(&e.to_string()))?
+        {
+            Some(batch) => serde_wasm_bindgen::to_value(&batch)
+                .map_err(|e| JsValue::from_str(&e.to_string())),
+            None => Ok(JsValue::NULL),
+        }
+    }
+
+    /// Finish progressive open/reload and return the [`UpdateResult`].
+    #[wasm_bindgen(js_name = finishProgressive)]
+    pub fn finish_progressive(&mut self) -> Result<JsValue, JsValue> {
+        let update = self
+            .inner
+            .finish_progressive()
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        self.store_update(update)
+    }
+
+    /// Re-parse and start progressive evaluation (document text changed).
+    #[wasm_bindgen(js_name = beginReloadProgressive)]
+    pub fn begin_reload_progressive(&mut self, input: &str) -> Result<(), JsValue> {
+        self.inner
+            .begin_reload_progressive(input)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        self.last_update = None;
+        Ok(())
+    }
+
+    /// Convenience: parse + progressive eval, invoking `on_batch(batch)` for each unit.
+    /// Still runs synchronously on the calling thread (prefer `nextBatch` + rAF to yield).
+    #[wasm_bindgen(js_name = openWithProgressive)]
+    pub fn open_with_progressive(
+        input: &str,
+        params_json: &str,
+        model: Option<String>,
+        on_batch: &js_sys::Function,
+    ) -> Result<Svg3dxSession, JsValue> {
+        let params = parse_params_json(params_json)?;
+        let (inner, update) = DocumentSession::open_progressive(
+            input,
+            params,
+            model,
+            |batch| {
+                let Ok(js) = serde_wasm_bindgen::to_value(batch) else {
+                    return true;
+                };
+                match on_batch.call1(&JsValue::NULL, &js) {
+                    Ok(v) => v.is_truthy(),
+                    Err(_) => true,
+                }
+            },
+        )
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(Self {
+            inner,
+            last_update: Some(update),
+        })
+    }
+
     #[wasm_bindgen(js_name = setParams)]
     pub fn set_params(&mut self, params_json: &str) -> Result<JsValue, JsValue> {
         let params = parse_params_json(params_json)?;

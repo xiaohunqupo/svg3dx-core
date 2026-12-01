@@ -24,7 +24,10 @@ pub use animation::{
 pub use builder::DocumentBuilder;
 pub use diff::{ChangeFields, NodeChange, NodeChangeKind};
 pub use error::{Error, Result, Warning};
-pub use eval::{evaluate_document, EvalOptions};
+pub use eval::{
+    evaluate_document, evaluate_document_progressive, EvalBatch, EvalOptions, EvalPhase,
+    ProgressiveEvalState,
+};
 pub use instruction::{
     BoolOpKind, EvaluationResult, GeometryInstruction, MaterialDesc, ModelDesc, ModelUse,
     PrimitiveKind,

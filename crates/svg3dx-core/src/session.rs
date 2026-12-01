@@ -4,7 +4,9 @@ use std::collections::HashMap;
 
 use crate::diff::{all_added, diff_instructions, NodeChange};
 use crate::error::{Error, Result};
-use crate::eval::{evaluate_document, EvalOptions};
+use crate::eval::{
+    evaluate_document, EvalBatch, EvalOptions, EvalPhase, ProgressiveEvalState,
+};
 use crate::instruction::EvaluationResult;
 use crate::params::{filter_external_params, is_direct_param_value, Value};
 use crate::parser::{parse_xml, Document};
@@ -41,22 +43,34 @@ pub struct DocumentSession {
     extra_defs: Vec<String>,
     last: Option<EvaluationResult>,
     revision: u64,
+    /// In-flight progressive evaluate after parse/reload (None when idle).
+    progressive: Option<ProgressiveEvalState>,
 }
 
 impl DocumentSession {
-    /// Parse and evaluate. First update lists every node as Added.
-    pub fn open(input: &str) -> Result<(Self, UpdateResult)> {
-        let doc = parse_xml(input)?;
-        let mut session = Self {
+    fn new_parsed(
+        input: &str,
+        doc: Document,
+        params: HashMap<String, Value>,
+        model: Option<String>,
+    ) -> Self {
+        Self {
             source: input.to_string(),
             doc,
-            external: HashMap::new(),
-            model: None,
+            external: normalize_param_map(params),
+            model,
             retain_inactive: false,
             extra_defs: Vec::new(),
             last: None,
             revision: 0,
-        };
+            progressive: None,
+        }
+    }
+
+    /// Parse and evaluate. First update lists every node as Added.
+    pub fn open(input: &str) -> Result<(Self, UpdateResult)> {
+        let doc = parse_xml(input)?;
+        let mut session = Self::new_parsed(input, doc, HashMap::new(), None);
         let update = session.evaluate_internal(Vec::new(), true)?;
         Ok((session, update))
     }
@@ -67,17 +81,141 @@ impl DocumentSession {
         model: Option<String>,
     ) -> Result<(Self, UpdateResult)> {
         let doc = parse_xml(input)?;
-        let mut session = Self {
-            source: input.to_string(),
-            doc,
-            external: normalize_param_map(params),
-            model,
-            retain_inactive: false,
-            extra_defs: Vec::new(),
-            last: None,
-            revision: 0,
-        };
+        let mut session = Self::new_parsed(input, doc, params, model);
         let update = session.evaluate_internal(Vec::new(), true)?;
+        Ok((session, update))
+    }
+
+    /// Parse the document and start progressive evaluation (no batches yet).
+    /// Call [`Self::next_eval_batch`] until a `Done` phase, then
+    /// [`Self::finish_progressive`].
+    pub fn begin_open_progressive(
+        input: &str,
+        params: HashMap<String, Value>,
+        model: Option<String>,
+    ) -> Result<Self> {
+        Self::begin_open_progressive_with(input, params, model, false, Vec::new())
+    }
+
+    pub fn begin_open_progressive_with(
+        input: &str,
+        params: HashMap<String, Value>,
+        model: Option<String>,
+        retain_inactive: bool,
+        extra_defs: Vec<String>,
+    ) -> Result<Self> {
+        let doc = parse_xml(input)?;
+        let mut session = Self::new_parsed(input, doc, params, model);
+        session.retain_inactive = retain_inactive;
+        session.extra_defs = extra_defs;
+        session.start_progressive()?;
+        Ok(session)
+    }
+
+    /// Re-parse and start progressive evaluation (text reload).
+    pub fn begin_reload_progressive(&mut self, input: &str) -> Result<()> {
+        self.doc = parse_xml(input)?;
+        self.source = input.to_string();
+        let (kept, _) = filter_external_params(&self.doc, std::mem::take(&mut self.external));
+        self.external = kept;
+        self.last = None;
+        self.start_progressive()
+    }
+
+    fn start_progressive(&mut self) -> Result<()> {
+        let state = ProgressiveEvalState::begin(
+            &self.doc,
+            EvalOptions {
+                external: self.external.clone(),
+                model: self.model.clone(),
+                retain_inactive: self.retain_inactive,
+                extra_defs: self.extra_defs.clone(),
+            },
+        )?;
+        self.progressive = Some(state);
+        Ok(())
+    }
+
+    /// Active progressive evaluation models (available after begin_*_progressive).
+    pub fn progressive_models(&self) -> Option<&[crate::instruction::ModelDesc]> {
+        self.progressive.as_ref().map(|s| s.models())
+    }
+
+    pub fn progressive_materials(&self) -> Option<&[crate::instruction::MaterialDesc]> {
+        self.progressive.as_ref().map(|s| s.materials())
+    }
+
+    pub fn progressive_warnings(&self) -> Option<&[String]> {
+        self.progressive.as_ref().map(|s| s.warnings())
+    }
+
+    /// Planned batch count for the in-flight progressive evaluation.
+    pub fn progressive_total_hint(&self) -> Option<usize> {
+        self.progressive.as_ref().map(|s| s.total_hint())
+    }
+
+    /// Next progressive batch, or `None` if idle / already finished.
+    pub fn next_eval_batch(&mut self) -> Result<Option<EvalBatch>> {
+        let Some(state) = self.progressive.as_mut() else {
+            return Ok(None);
+        };
+        let batch = state.next_batch(&self.doc)?;
+        if matches!(
+            batch.as_ref().map(|b| b.phase),
+            Some(EvalPhase::Done)
+        ) {
+            // Keep state until finish_progressive consumes the result.
+        }
+        Ok(batch)
+    }
+
+    /// Complete progressive open/reload into an [`UpdateResult`] (all-Added on first).
+    pub fn finish_progressive(&mut self) -> Result<UpdateResult> {
+        let mut state = self
+            .progressive
+            .take()
+            .ok_or_else(|| Error::Internal("no progressive evaluation in progress".into()))?;
+        if !state.is_finished() {
+            state.finalize(&self.doc)?;
+        }
+        let result = state
+            .take_result()
+            .ok_or_else(|| Error::Internal("progressive eval missing result".into()))?;
+        self.commit_result(result, Vec::new(), true)
+    }
+
+    /// Progressive evaluate helper: run `on_batch` for each unit then finish.
+    pub fn open_progressive(
+        input: &str,
+        params: HashMap<String, Value>,
+        model: Option<String>,
+        on_batch: impl FnMut(&EvalBatch) -> bool,
+    ) -> Result<(Self, UpdateResult)> {
+        Self::open_progressive_with(input, params, model, false, Vec::new(), on_batch)
+    }
+
+    pub fn open_progressive_with(
+        input: &str,
+        params: HashMap<String, Value>,
+        model: Option<String>,
+        retain_inactive: bool,
+        extra_defs: Vec<String>,
+        mut on_batch: impl FnMut(&EvalBatch) -> bool,
+    ) -> Result<(Self, UpdateResult)> {
+        let mut session = Self::begin_open_progressive_with(
+            input,
+            params,
+            model,
+            retain_inactive,
+            extra_defs,
+        )?;
+        while let Some(batch) = session.next_eval_batch()? {
+            let stop = on_batch(&batch);
+            if batch.phase == EvalPhase::Done || stop {
+                break;
+            }
+        }
+        let update = session.finish_progressive()?;
         Ok((session, update))
     }
 
@@ -151,6 +289,7 @@ impl DocumentSession {
 
     /// Re-parse document text (studio edits). Changes are all Added vs empty prev.
     pub fn reload(&mut self, input: &str) -> Result<UpdateResult> {
+        self.progressive = None;
         self.doc = parse_xml(input)?;
         self.source = input.to_string();
         let (kept, _) = filter_external_params(&self.doc, std::mem::take(&mut self.external));
@@ -214,6 +353,7 @@ impl DocumentSession {
         changed_params: Vec<String>,
         force_all_added: bool,
     ) -> Result<UpdateResult> {
+        self.progressive = None;
         let result = evaluate_document(
             &self.doc,
             EvalOptions {
@@ -223,6 +363,15 @@ impl DocumentSession {
                 extra_defs: self.extra_defs.clone(),
             },
         )?;
+        self.commit_result(result, changed_params, force_all_added)
+    }
+
+    fn commit_result(
+        &mut self,
+        result: EvaluationResult,
+        changed_params: Vec<String>,
+        force_all_added: bool,
+    ) -> Result<UpdateResult> {
         // Keep only whitelist keys in the session snapshot (rejected keys already warned).
         let (kept, _) = filter_external_params(&self.doc, std::mem::take(&mut self.external));
         self.external = kept;

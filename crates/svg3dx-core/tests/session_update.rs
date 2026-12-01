@@ -1,7 +1,9 @@
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 
 use svg3dx_core::{
-    DocumentSession, GeometryInstruction, NodeChangeKind, PrimitiveKind, Value,
+    evaluate_document, evaluate_document_progressive, DocumentSession, EvalOptions, EvalPhase,
+    GeometryInstruction, NodeChangeKind, PrimitiveKind, Value,
 };
 
 fn sample_svg(loop_end: &str) -> String {
@@ -257,6 +259,69 @@ fn declared_params_include_root_rule() {
     let h = decls.iter().find(|p| p.name == "H").expect("H from :root");
     assert!(h.sources.iter().any(|s| s == ":root"));
     assert!(update.result.warnings.is_empty(), "{:?}", update.result.warnings);
+}
+
+#[test]
+fn progressive_batches_match_full_evaluate() {
+    let svg = sample_svg("3");
+    let full = evaluate_document(
+        &svg3dx_core::parse_xml(&svg).unwrap(),
+        EvalOptions::default(),
+    )
+    .unwrap();
+
+    let mut batches = Vec::new();
+    let progressive = evaluate_document_progressive(
+        &svg3dx_core::parse_xml(&svg).unwrap(),
+        EvalOptions::default(),
+        |batch| {
+            if batch.phase == EvalPhase::Evaluating {
+                batches.push(batch);
+            }
+            ControlFlow::Continue(())
+        },
+    )
+    .unwrap();
+
+    assert_eq!(batches.len(), 2, "two unique model uses");
+    assert_eq!(batches[0].group_id.as_deref(), Some("group-tanks"));
+    assert_eq!(batches[1].group_id.as_deref(), Some("group-pillars"));
+    assert_eq!(batches[0].total_hint, Some(2));
+
+    let mut concat = Vec::new();
+    for b in &batches {
+        concat.extend(b.instructions.clone());
+    }
+    assert_eq!(concat, progressive.instructions);
+    assert_eq!(progressive.instructions, full.instructions);
+    assert_eq!(progressive.models, full.models);
+}
+
+#[test]
+fn progressive_session_open_then_patch_without_reparse() {
+    let mut session =
+        DocumentSession::begin_open_progressive(&sample_svg("4"), HashMap::new(), None).unwrap();
+    let mut saw = 0usize;
+    while let Some(batch) = session.next_eval_batch().unwrap() {
+        if batch.phase == EvalPhase::Evaluating {
+            saw += 1;
+        }
+        if batch.phase == EvalPhase::Done {
+            break;
+        }
+    }
+    assert_eq!(saw, 2);
+    let first = session.finish_progressive().unwrap();
+    assert_eq!(first.revision, 1);
+    let source_ptr = session.source().as_ptr();
+
+    let mut patch = HashMap::new();
+    patch.insert("D".into(), Value::Number(180.0));
+    let update = session.patch_params(patch).unwrap();
+    assert_eq!(update.revision, 2);
+    assert!(update.changed_params.iter().any(|p| p == "D"));
+    assert_eq!(session.source().as_ptr(), source_ptr);
+    assert!(!update.changes.is_empty());
 }
 
 #[test]
