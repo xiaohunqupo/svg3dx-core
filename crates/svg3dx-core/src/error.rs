@@ -7,7 +7,7 @@ pub enum Error {
     Xml(String),
     #[error("document is not an SVG root element")]
     NotSvg,
-    #[error("svg3d is not enabled (missing svg3d=\"true\")")]
+    #[error("svg3dx is not enabled (root must bind xmlns:s3dx=\"urn:s3dx:draft:0.2\")")]
     Svg3dDisabled,
     #[error("internal error: {0}")]
     Internal(String),

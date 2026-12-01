@@ -25,10 +25,10 @@ Command-line host: read an `.svg` / `.svg3dx` → print geometry-instruction JSO
 Samples live in the official **svg3dx** format repo (sibling `../svg3dx` or `$env:SVG3DX_ROOT`).
 
 ```powershell
-.\cpp\build\Debug\dump_json.exe ..\svg3dx\samples\draft-0.1-example.svg3dx `
+.\cpp\build\Debug\dump_json.exe ..\svg3dx\samples\draft-0.2\draft-0.2-example.svg3dx `
   --dll .\target\release\svg3dx_core.dll
 
-.\cpp\build\Debug\dump_json.exe ..\svg3dx\samples\draft-0.1-example.svg3dx `
+.\cpp\build\Debug\dump_json.exe ..\svg3dx\samples\draft-0.2\draft-0.2-example.svg3dx `
   --dll .\target\release\svg3dx_core.dll `
   --model wireframe-view `
   --params '{\"R\":40}'

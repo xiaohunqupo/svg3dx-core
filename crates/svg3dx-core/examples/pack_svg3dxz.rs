@@ -4,7 +4,7 @@
 //!   cargo run -p svg3dx-core --example pack_svg3dxz -- \
 //!     --main path/to/doc.svg3dx --out path/to/out.svg3dxz [--asset rel=path ...]
 //!
-//! Or pack the two official glTF samples (paths relative to svg3dx samples dir):
+//! Or pack the two official glTF samples (paths relative to a draft samples dir):
 //!   cargo run -p svg3dx-core --example pack_svg3dxz -- --samples-dir ../../svg3dx/samples
 
 use std::env;
@@ -69,18 +69,42 @@ fn main() {
 }
 
 fn pack_official_samples(samples: &Path) {
-    pack_one(
-        samples,
-        "draft-0.1-gltf.svg3dx",
-        "draft-0.1-gltf.svg3dxz",
-        &["assets/bunny.glb"],
-    );
-    pack_one(
-        samples,
-        "draft-0.1-gltf-if.svg3dx",
-        "draft-0.1-gltf-if.svg3dxz",
-        &["assets/bunny.glb", "assets/bunny-lod0.glb"],
-    );
+    // Accept `…/samples` (packs every draft-*) or a single draft dir.
+    let dirs: Vec<PathBuf> = if samples.join("draft-0.1").is_dir() || samples.join("draft-0.2").is_dir()
+    {
+        ["draft-0.1", "draft-0.2"]
+            .iter()
+            .map(|d| samples.join(d))
+            .filter(|p| p.is_dir())
+            .collect()
+    } else {
+        vec![samples.to_path_buf()]
+    };
+
+    for dir in dirs {
+        let prefix = dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("draft-0.2");
+        let gltf = format!("{prefix}-gltf.svg3dx");
+        let gltf_if = format!("{prefix}-gltf-if.svg3dx");
+        if dir.join(&gltf).is_file() {
+            pack_one(
+                &dir,
+                &gltf,
+                &format!("{prefix}-gltf.svg3dxz"),
+                &["assets/bunny.glb"],
+            );
+        }
+        if dir.join(&gltf_if).is_file() {
+            pack_one(
+                &dir,
+                &gltf_if,
+                &format!("{prefix}-gltf-if.svg3dxz"),
+                &["assets/bunny.glb", "assets/bunny-lod0.glb"],
+            );
+        }
+    }
 }
 
 fn pack_one(samples: &Path, main_name: &str, out_name: &str, assets: &[&str]) {
@@ -92,7 +116,7 @@ fn pack_one(samples: &Path, main_name: &str, out_name: &str, assets: &[&str]) {
     });
     let mut pkg = Svg3dxPackage::new(main_xml);
     for rel in assets {
-        let file: PathBuf = samples.join(rel);
+        let file = samples.join(rel);
         let bytes = fs::read(&file).unwrap_or_else(|e| {
             eprintln!("read {}: {e}", file.display());
             std::process::exit(1);

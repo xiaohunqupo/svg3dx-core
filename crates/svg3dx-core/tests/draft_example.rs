@@ -23,22 +23,21 @@ fn svg3dx_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../svg3dx")
 }
 
-fn sample_path() -> PathBuf {
-    svg3dx_root().join("samples/draft-0.1-example.svg3dx")
+fn load_sample(name: &str) -> Option<String> {
+    let path = svg3dx_root().join("samples/draft-0.2").join(name);
+    if !path.is_file() {
+        eprintln!("skip: sample not found at {}", path.display());
+        return None;
+    }
+    Some(std::fs::read_to_string(path).expect("read sample"))
 }
 
 #[test]
-fn evaluate_draft_0_1_example() {
-    let path = sample_path();
-    if !path.is_file() {
-        eprintln!(
-            "skip: official sample not found at {} (set SVG3DX_ROOT to the svg3dx format repo)",
-            path.display()
-        );
+fn evaluate_draft_0_2_example() {
+    let Some(text) = load_sample("draft-0.2-example.svg3dx") else {
         return;
-    }
+    };
 
-    let text = std::fs::read_to_string(&path).expect("sample file");
     let result = parse_and_evaluate(&text).expect("evaluate");
 
     assert_eq!(result.active_model.as_deref(), Some("solid-view"));
@@ -93,27 +92,26 @@ fn evaluate_draft_0_1_example() {
     assert!(json.contains("s3dx") || json.contains("\"m\"") || json.contains("length"));
 }
 
-fn load_sample(name: &str) -> Option<String> {
-    let path = svg3dx_root().join("samples").join(name);
-    if !path.is_file() {
-        eprintln!("skip: sample not found at {}", path.display());
-        return None;
-    }
-    Some(std::fs::read_to_string(path).expect("read sample"))
-}
-
 #[test]
 fn evaluate_curve_and_construct_samples() {
     let cases: &[(&str, &[PrimitiveKind])] = &[
-        ("draft-0.1-line.svg3dx", &[PrimitiveKind::Line]),
-        ("draft-0.1-arc.svg3dx", &[PrimitiveKind::Arc]),
-        ("draft-0.1-path.svg3dx", &[PrimitiveKind::Path]),
-        ("draft-0.1-curves.svg3dx", &[PrimitiveKind::Line, PrimitiveKind::Arc, PrimitiveKind::Path, PrimitiveKind::Pipe]),
-        ("draft-0.1-extrude.svg3dx", &[PrimitiveKind::Extrude]),
-        ("draft-0.1-revolve.svg3dx", &[PrimitiveKind::Revolve]),
-        ("draft-0.1-loft.svg3dx", &[PrimitiveKind::Loft]),
-        ("draft-0.1-sweep.svg3dx", &[PrimitiveKind::Sweep]),
-        ("draft-0.1-pipe.svg3dx", &[PrimitiveKind::Pipe]),
+        ("draft-0.2-line.svg3dx", &[PrimitiveKind::Line]),
+        ("draft-0.2-arc.svg3dx", &[PrimitiveKind::Arc]),
+        ("draft-0.2-path.svg3dx", &[PrimitiveKind::Path]),
+        (
+            "draft-0.2-curves.svg3dx",
+            &[
+                PrimitiveKind::Line,
+                PrimitiveKind::Arc,
+                PrimitiveKind::Path,
+                PrimitiveKind::Pipe,
+            ],
+        ),
+        ("draft-0.2-extrude.svg3dx", &[PrimitiveKind::Extrude]),
+        ("draft-0.2-revolve.svg3dx", &[PrimitiveKind::Revolve]),
+        ("draft-0.2-loft.svg3dx", &[PrimitiveKind::Loft]),
+        ("draft-0.2-sweep.svg3dx", &[PrimitiveKind::Sweep]),
+        ("draft-0.2-pipe.svg3dx", &[PrimitiveKind::Pipe]),
     ];
 
     let mut ran = 0;
@@ -140,10 +138,10 @@ fn evaluate_curve_and_construct_samples() {
         }
         if matches!(
             name,
-            &"draft-0.1-path.svg3dx"
-                | &"draft-0.1-curves.svg3dx"
-                | &"draft-0.1-sweep.svg3dx"
-                | &"draft-0.1-pipe.svg3dx"
+            &"draft-0.2-path.svg3dx"
+                | &"draft-0.2-curves.svg3dx"
+                | &"draft-0.2-sweep.svg3dx"
+                | &"draft-0.2-pipe.svg3dx"
         ) {
             let json = svg3dx_core::to_json(&result).unwrap();
             assert!(
@@ -154,6 +152,39 @@ fn evaluate_curve_and_construct_samples() {
     }
     if ran == 0 {
         eprintln!("skip: no official samples found (set SVG3DX_ROOT)");
+    }
+}
+
+#[test]
+fn evaluate_draft_0_2_ported_samples() {
+    let names = [
+        "draft-0.2-arc.svg3dx",
+        "draft-0.2-box.svg3dx",
+        "draft-0.2-example.svg3dx",
+        "draft-0.2-line.svg3dx",
+        "draft-0.2-bool.svg3dx",
+        "draft-0.2-extrude.svg3dx",
+        "draft-0.2-materials.svg3dx",
+    ];
+    let mut ran = 0;
+    for name in names {
+        let Some(text) = load_sample(name) else {
+            continue;
+        };
+        ran += 1;
+        let result = parse_and_evaluate(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(
+            result.warnings.is_empty(),
+            "{name} warnings: {:?}",
+            result.warnings
+        );
+        assert!(
+            !result.instructions.is_empty(),
+            "{name}: expected geometry instructions"
+        );
+    }
+    if ran == 0 {
+        eprintln!("skip: no draft-0.2 samples found (set SVG3DX_ROOT)");
     }
 }
 

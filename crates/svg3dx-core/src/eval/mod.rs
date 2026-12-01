@@ -19,7 +19,7 @@ use crate::instruction::{
 use crate::params::{
     resolve_attr, resolve_attr_no_ref, resolve_attr_with, ParamScope, Value,
 };
-use crate::parser::{Document, Element, Namespace, Node as DomNode, S3DX_NS_0_1};
+use crate::parser::{Document, Element, Namespace, Node as DomNode};
 
 pub struct EvalOptions {
     pub external: HashMap<String, Value>,
@@ -135,12 +135,6 @@ impl ProgressiveEvalState {
         }
 
         let mut warnings = Vec::new();
-        if doc.s3dx_ns == S3DX_NS_0_1 && document_uses_point_features(&doc.root) {
-            warnings.push(
-                "document uses urn:s3dx:draft:0.1 with s3dx:point or ref(#id); prefer urn:s3dx:draft:0.2"
-                    .into(),
-            );
-        }
         let mut scope = ParamScope::new();
         let (external, rejected) = crate::params::filter_external_params(doc, opts.external);
         for key in rejected {
@@ -902,19 +896,6 @@ fn eval_s3dx(
     eval_primitive(el, doc, scope, parent_xf, world_xf, path, warnings)
 }
 
-fn document_uses_point_features(el: &Element) -> bool {
-    if el.is_s3dx("point") {
-        return true;
-    }
-    for (_, v) in &el.attrs {
-        if v.contains("ref(") {
-            return true;
-        }
-    }
-    el.child_elements().any(document_uses_point_features)
-}
-
-
 /// World transform of the element with `id` (ancestors · self), same frame as point_world.
 fn element_world_xf(
     doc: &Document,
@@ -1413,6 +1394,31 @@ fn eval_primitive(
     }
 
     let params = filter_params(kind, params, warnings);
+
+    if kind == PrimitiveKind::Gltf {
+        if let Some(Value::String(href)) = params.get("href") {
+            match crate::asset_href::classify_asset_href(href) {
+                crate::asset_href::AssetHrefKind::EscapesDocumentDir => {
+                    warnings.push(format!(
+                        "s3dx:gltf href '{href}' escapes the document directory (unsupported relative path); host must not load it"
+                    ));
+                }
+                crate::asset_href::AssetHrefKind::DataUri => {
+                    warnings.push(
+                        "s3dx:gltf data: URIs are not allowed in this draft; skipped by hosts"
+                            .into(),
+                    );
+                }
+                crate::asset_href::AssetHrefKind::Empty => {
+                    warnings.push("s3dx:gltf missing href".into());
+                }
+                _ => {}
+            }
+        } else if !params.contains_key("href") {
+            warnings.push("s3dx:gltf missing href".into());
+        }
+    }
+
     scope.pop_node();
 
     vec![GeometryInstruction::Primitive {

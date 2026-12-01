@@ -712,8 +712,8 @@ mod tests {
 
     #[test]
     fn parse_minimal() {
-        let svg = br##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs><g id="g1"><s3dx:sphere radius="10" center="0 0 0"/></g></defs>
           <s3dx:model id="m" mode="solid" active="true"><s3dx:use href="#g1"/></s3dx:model>
         </svg>"##;
@@ -731,8 +731,8 @@ mod tests {
 
     #[test]
     fn parse_with_model_override() {
-        let svg = br##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs><g id="g1"><s3dx:box length="1" width="1" height="1"
                     lengthVec="1 0 0" widthVec="0 1 0"/></g></defs>
           <s3dx:model id="solid-view" mode="solid" active="true">
@@ -763,8 +763,8 @@ mod tests {
 
     #[test]
     fn session_patch_params() {
-        let svg = br##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <style>.t { --D: 100; }</style>
           <defs>
             <g id="g" class="t">

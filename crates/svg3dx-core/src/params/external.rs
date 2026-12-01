@@ -71,8 +71,8 @@ mod tests {
     #[test]
     fn only_root_literals_are_externalizable() {
         let doc = parse_xml(
-            r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-                 xmlns:s3dx="urn:s3dx:draft:0.1">
+            r##"<svg xmlns="http://www.w3.org/2000/svg"
+                 xmlns:s3dx="urn:s3dx:draft:0.2">
                <style>
                  :root {
                    --H: 100;

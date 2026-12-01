@@ -4,6 +4,7 @@
 //! geometry instruction sequence. No meshing, no rendering, no CAD kernel.
 
 pub mod animation;
+pub mod asset_href;
 pub mod builder;
 pub mod diff;
 pub mod error;
@@ -20,6 +21,9 @@ pub mod writer;
 pub use animation::{
     animation_progress, collect_animations, parse_duration_secs, sample_animate_transform,
     sample_scalar, AnimateTransformType, AnimationDesc, AnimationTiming,
+};
+pub use asset_href::{
+    classify_asset_href, relative_asset_href_escapes_document_dir, AssetHrefKind,
 };
 pub use builder::DocumentBuilder;
 pub use diff::{ChangeFields, NodeChange, NodeChangeKind};
@@ -91,7 +95,7 @@ mod tests {
     #[test]
     fn animate_param_and_transform_collected_without_geometry_warnings() {
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
+        <svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <style>:root { --H: 100; }</style>
           <s3dx:animate attributeName="--H" from="80" to="160" dur="2s" repeat="0"/>
@@ -154,8 +158,8 @@ mod tests {
     #[test]
     fn box_primitive() {
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="g1">
               <s3dx:box length="1" width="2" height="3"
@@ -177,8 +181,8 @@ mod tests {
         use crate::instruction::{GeometryInstruction, PrimitiveKind};
         use crate::params::types::Value;
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="g1">
               <s3dx:gltf href="assets/bunny.glb"/>
@@ -205,10 +209,35 @@ mod tests {
     }
 
     #[test]
+    fn gltf_href_escape_warns() {
+        let svg = r##"
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
+          <defs>
+            <g id="g1">
+              <s3dx:gltf href="../assets/bunny.glb"/>
+            </g>
+          </defs>
+          <s3dx:model id="m" mode="solid" active="true">
+            <s3dx:use href="#g1"/>
+          </s3dx:model>
+        </svg>"##;
+        let result = parse_and_evaluate(svg).unwrap();
+        assert!(
+            result
+                .warnings
+                .iter()
+                .any(|w| w.contains("escapes the document directory")),
+            "expected escape warning, got {:?}",
+            result.warnings
+        );
+    }
+
+    #[test]
     fn root_custom_props_inherit() {
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <style>
             :root { --H: 100; }
             .box { --W: 20; }
@@ -233,8 +262,8 @@ mod tests {
     #[test]
     fn attr_expr_and_condition() {
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <style>.tanks { --R: 50; --D: 200; }</style>
           <defs>
             <g id="tanks" class="tanks">
@@ -282,8 +311,8 @@ mod tests {
     #[test]
     fn loop_range_expands() {
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="pillars">
               <s3dx:loop-range start="0" end="4" step="1">
@@ -319,8 +348,8 @@ mod tests {
     #[test]
     fn extra_defs_includes_requested_unused_groups() {
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="used">
               <s3dx:box length="1" width="1" height="1"
@@ -368,8 +397,8 @@ mod tests {
     #[test]
     fn if_transform_stays_on_wrapper_not_children() {
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="main">
               <s3dx:if test="1 = 1" s3dx:transform="matrix(1 0 0 0 1 0 0 0 1 50 0 0)">
@@ -416,8 +445,8 @@ mod tests {
     #[test]
     fn named_group_transform_stays_on_wrapper() {
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="main" s3dx:transform="matrix(1 0 0 0 1 0 0 0 1 25 0 0)">
               <s3dx:box length="10" width="10" height="10"
@@ -452,8 +481,8 @@ mod tests {
     #[test]
     fn s3dx_transform_trs_with_params() {
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <style>:root { --x: 100; --yaw: 0; }</style>
           <defs>
             <g id="main">
@@ -490,7 +519,7 @@ mod tests {
     fn trs_translate_var_equals_matrix() {
         let mk = |xf: &str| {
             format!(
-                r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg" xmlns:s3dx="urn:s3dx:draft:0.1">
+                r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:s3dx="urn:s3dx:draft:0.2">
               <style>:root {{ --gap: 40; }}</style>
               <defs><g id="main">
                 <s3dx:box length="10" width="10" height="10" lengthVec="1 0 0" widthVec="0 1 0"
@@ -542,8 +571,8 @@ mod tests {
     #[test]
     fn s3dx_transform_not_svg_transform() {
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="g1" transform="translate(100,0)"
                s3dx:transform="matrix(1 0 0 0 1 0 0 0 1 10 20 30)">
@@ -565,8 +594,8 @@ mod tests {
     #[test]
     fn bool_subtract_tree() {
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="g">
               <s3dx:bool-subtract>
@@ -598,8 +627,8 @@ mod tests {
         // otherwise the studio gizmo writes identity/local mesh matrix and the
         // result flies away after re-eval.
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="g">
               <s3dx:bool-union
@@ -637,8 +666,8 @@ mod tests {
     #[test]
     fn path_with_line_arc_segments() {
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="g">
               <s3dx:path>
@@ -664,8 +693,8 @@ mod tests {
     #[test]
     fn extrude_with_section() {
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="g">
               <s3dx:extrude origin="0 0 0" normal="0 0 1" length="60">
@@ -690,8 +719,8 @@ mod tests {
     #[test]
     fn materials_library_and_fill_styles() {
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <s3dx:materials>
             <s3dx:material id="paint" color="0.2 0.4 0.8 1" metalness="0" roughness="0.4"/>
           </s3dx:materials>
@@ -730,8 +759,8 @@ mod tests {
         use crate::parser::{Namespace, Node};
 
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1"
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2"
              xmlns:acme="urn:acme:equipment:1.0">
           <metadata>
             <acme:profile version="1.0"/>
@@ -822,7 +851,7 @@ mod tests {
         use crate::instruction::{GeometryInstruction, PrimitiveKind};
         use crate::params::types::Value;
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
+        <svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="main">
@@ -873,9 +902,9 @@ mod tests {
     }
 
     #[test]
-    fn draft_0_1_uri_still_evaluates() {
+    fn draft_0_1_uri_does_not_enable() {
         let svg = r##"
-        <svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
+        <svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.1">
           <defs>
             <g id="g1">
@@ -886,8 +915,11 @@ mod tests {
             <s3dx:use href="#g1"/>
           </s3dx:model>
         </svg>"##;
-        let result = parse_and_evaluate(svg).unwrap();
-        assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+        let err = parse_and_evaluate(svg).unwrap_err();
+        assert!(
+            matches!(err, crate::Error::Svg3dDisabled),
+            "expected Svg3dDisabled, got {err:?}"
+        );
     }
 
     #[test]

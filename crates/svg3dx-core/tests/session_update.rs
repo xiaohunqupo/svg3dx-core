@@ -8,8 +8,8 @@ use svg3dx_core::{
 
 fn sample_svg(loop_end: &str) -> String {
     format!(
-        r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+        r##"<svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <style>
             :root {{ --D: 200; }}
             .tanks {{ --R: 50; }}
@@ -142,8 +142,8 @@ fn loop_end_change_adds_and_removes_boxes() {
 fn loop_range_shrink_via_external_not_needed_but_transform_diff_works() {
     // Same document, patch a param that only affects transforms of loop boxes:
     // use two evaluates with identical doc — compare box transforms after loop values.
-    let svg = r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <style>:root { --S: 50; }</style>
           <defs>
             <g id="pillars">
@@ -202,8 +202,8 @@ fn declared_params_from_class_rules() {
 
 #[test]
 fn external_rejects_non_root_and_derived() {
-    let svg = r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <style>
             :root { --H: 100; --D: calc(var(--H) - 20); }
             .tanks { --R: 50; }
@@ -243,8 +243,8 @@ fn external_rejects_non_root_and_derived() {
 
 #[test]
 fn declared_params_include_root_rule() {
-    let svg = r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <style>:root { --H: 100; } .tanks { --D: 200; }</style>
           <defs>
             <g id="g" class="tanks">
@@ -326,8 +326,8 @@ fn progressive_session_open_then_patch_without_reparse() {
 
 #[test]
 fn nodes_carry_resolved_styles() {
-    let svg = r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1">
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
           <style>
             .tank { --D: 200; fill: #4a90d9; opacity: 0.85; }
           </style>

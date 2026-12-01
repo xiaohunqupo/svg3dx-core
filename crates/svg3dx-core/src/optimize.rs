@@ -621,7 +621,7 @@ mod tests {
 
     #[test]
     fn explicit_form_strips_inactive_attrs() {
-        let src = r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
+        let src = r##"<svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="g">
@@ -640,7 +640,7 @@ mod tests {
 
     #[test]
     fn missing_form_not_stripped() {
-        let src = r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
+        let src = r##"<svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="g">
@@ -658,7 +658,7 @@ mod tests {
 
     #[test]
     fn removes_unreferenced_defs_group() {
-        let src = r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
+        let src = r##"<svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="used"><s3dx:box length="1" width="1" height="1"/></g>
@@ -675,7 +675,7 @@ mod tests {
 
     #[test]
     fn preserves_ref_and_animate() {
-        let src = r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
+        let src = r##"<svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <style>:root { --H: 100; }</style>
           <s3dx:animate attributeName="--H" from="80" to="160" dur="2s" repeat="0"/>
@@ -698,7 +698,7 @@ mod tests {
 
     #[test]
     fn keeps_defs_group_needed_only_by_ref() {
-        let src = r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
+        let src = r##"<svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="anchors"><s3dx:point id="A" at="0 0 0"/></g>
@@ -715,7 +715,7 @@ mod tests {
 
     #[test]
     fn animate_only_param_not_removed() {
-        let src = r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
+        let src = r##"<svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <style>:root { --H: 100; --UNUSED: 9; }</style>
           <s3dx:animate attributeName="--H" from="80" to="160" dur="2s" repeat="0"/>
@@ -735,7 +735,7 @@ mod tests {
 
     #[test]
     fn merges_multiple_root_styles() {
-        let src = r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
+        let src = r##"<svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <style>:root { --H: 100; }</style>
           <style>.box { --W: 20; }</style>
@@ -755,7 +755,7 @@ mod tests {
 
     #[test]
     fn removes_unused_param() {
-        let src = r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
+        let src = r##"<svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <style>
             :root { --H: 100; --UNUSED: 9; }

@@ -1,21 +1,22 @@
 use indexmap::IndexMap;
 
-/// Stable draft 0.1 namespace (still evaluated).
+/// Historical draft 0.1 URI (not evaluated by this crate; kept for diagnostics).
 pub const S3DX_NS_0_1: &str = "urn:s3dx:draft:0.1";
-/// Evolution draft 0.2 namespace (point + ref(#id)).
+/// Current draft namespace (point + ref(#id), animate, math expr, …).
 pub const S3DX_NS_0_2: &str = "urn:s3dx:draft:0.2";
-/// Alias for the oldest accepted URI (tests / callers).
-pub const S3DX_NS: &str = S3DX_NS_0_1;
+/// Alias for the current draft URI.
+pub const S3DX_NS: &str = S3DX_NS_0_2;
 pub const SVG_NS: &str = "http://www.w3.org/2000/svg";
 
 pub fn is_s3dx_namespace(uri: &str) -> bool {
-    uri == S3DX_NS_0_1 || uri == S3DX_NS_0_2
+    uri == S3DX_NS_0_2
 }
 
 #[derive(Debug, Clone)]
 pub struct Document {
+    /// Whether 3D evaluation is enabled (`urn:s3dx:draft:0.2` bound on the root).
     pub svg3d: bool,
-    /// Bound `xmlns:s3dx` URI when present (`urn:s3dx:draft:0.1` or `…:0.2`).
+    /// Bound `xmlns:s3dx` URI when present (expected `urn:s3dx:draft:0.2`).
     pub s3dx_ns: String,
     pub root: Element,
     /// id → element index path into the tree (for <s3dx:use> resolution).

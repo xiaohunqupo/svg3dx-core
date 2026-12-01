@@ -2,7 +2,7 @@ use indexmap::IndexMap;
 use roxmltree::{Document as XmlDoc, Node};
 
 use super::dom::{
-    index_ids, is_s3dx_namespace, Document, Element, Namespace, Node as DomNode, S3DX_NS_0_1,
+    index_ids, is_s3dx_namespace, Document, Element, Namespace, Node as DomNode, S3DX_NS_0_2,
     SVG_NS,
 };
 use crate::error::{Error, Result};
@@ -13,11 +13,6 @@ pub fn parse_xml(input: &str) -> Result<Document> {
     if root_node.tag_name().name() != "svg" {
         return Err(Error::NotSvg);
     }
-
-    let svg3d = root_node
-        .attribute("svg3d")
-        .map(|v| v.eq_ignore_ascii_case("true"))
-        .unwrap_or(false);
 
     let mut xmlns = IndexMap::new();
     for ns in root_node.namespaces() {
@@ -40,7 +35,7 @@ pub fn parse_xml(input: &str) -> Result<Document> {
     }
 
     // roxmltree stores xmlns declarations in `namespaces()`, not as normal attributes.
-    let s3dx_ns = root_node
+    let s3dx_bound = root_node
         .namespaces()
         .find_map(|ns| {
             let uri = ns.uri();
@@ -55,8 +50,12 @@ pub fn parse_xml(input: &str) -> Result<Document> {
                 .attribute("xmlns:s3dx")
                 .filter(|uri| is_s3dx_namespace(uri))
                 .map(|uri| uri.to_string())
-        })
-        .unwrap_or_else(|| S3DX_NS_0_1.to_string());
+        });
+    let s3dx_ns = s3dx_bound
+        .clone()
+        .unwrap_or_else(|| S3DX_NS_0_2.to_string());
+    // Enablement is binding `urn:s3dx:draft:0.2` on the root (no legacy `svg3d` / 0.1).
+    let svg3d = s3dx_bound.is_some();
 
     let class_rules = collect_class_rules(&root_node);
     let root = convert_element(root_node, &s3dx_ns)?;
@@ -261,10 +260,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parse_draft_0_2_enabled_by_namespace_alone() {
+        let doc = parse_xml(
+            r##"<svg xmlns="http://www.w3.org/2000/svg"
+                 xmlns:s3dx="urn:s3dx:draft:0.2">
+               <s3dx:box length="1" width="1" height="1"/>
+             </svg>"##,
+        )
+        .unwrap();
+        assert!(doc.svg3d);
+        assert_eq!(doc.s3dx_ns, "urn:s3dx:draft:0.2");
+    }
+
+    #[test]
+    fn parse_draft_0_1_namespace_is_ignored() {
+        let doc = parse_xml(
+            r##"<svg xmlns="http://www.w3.org/2000/svg"
+                 xmlns:s3dx="urn:s3dx:draft:0.1">
+               <s3dx:box length="1" width="1" height="1"/>
+             </svg>"##,
+        )
+        .unwrap();
+        assert!(!doc.svg3d);
+    }
+
+    #[test]
+    fn parse_without_s3dx_namespace_is_disabled() {
+        let doc = parse_xml(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" svg3d="true">
+               <rect width="1" height="1"/>
+             </svg>"##,
+        )
+        .unwrap();
+        assert!(!doc.svg3d);
+    }
+
+    #[test]
     fn parse_minimal() {
         let doc = parse_xml(
-            r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-                 xmlns:s3dx="urn:s3dx:draft:0.1">
+            r##"<svg xmlns="http://www.w3.org/2000/svg"
+                 xmlns:s3dx="urn:s3dx:draft:0.2">
                <style>
                  :root { --H: 100; }
                  .tanks { --D: 200; --R: 50; }
@@ -292,8 +327,8 @@ mod tests {
     #[test]
     fn foreign_ns_uri_preserved() {
         let doc = parse_xml(
-            r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-                 xmlns:s3dx="urn:s3dx:draft:0.1"
+            r##"<svg xmlns="http://www.w3.org/2000/svg"
+                 xmlns:s3dx="urn:s3dx:draft:0.2"
                  xmlns:acme="urn:acme:equipment:1.0">
                <metadata>
                  <acme:profile version="1.0"/>

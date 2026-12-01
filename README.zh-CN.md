@@ -68,7 +68,7 @@ cmake -S cpp -B cpp/build && cmake --build cpp/build
 ```
 
 ```powershell
-.\cpp\build\Debug\dump_json.exe ..\svg3dx\samples\draft-0.1-example.svg3dx `
+.\cpp\build\Debug\dump_json.exe ..\svg3dx\samples\draft-0.2\draft-0.2-example.svg3dx `
   --dll .\target\release\svg3dx_core.dll
 ```
 

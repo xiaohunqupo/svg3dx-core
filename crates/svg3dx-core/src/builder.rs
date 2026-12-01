@@ -41,7 +41,7 @@ impl DocumentBuilder {
         }
     }
 
-    /// Override the s3dx namespace URI (e.g. draft 0.1).
+    /// Override the s3dx namespace URI (defaults to draft 0.2).
     pub fn s3dx_ns(mut self, uri: impl Into<String>) -> Self {
         let uri = uri.into();
         self.s3dx_ns = uri.clone();
@@ -129,9 +129,6 @@ impl DocumentBuilder {
 
     pub fn build(self) -> Document {
         let mut root = Element::svg("svg");
-        if self.svg3d {
-            root = root.with_attr("svg3d", "true");
-        }
 
         if !self.class_rules.is_empty() {
             let css = format_class_rules_css(&self.class_rules);
@@ -237,6 +234,7 @@ mod tests {
             .build();
         assert_eq!(doc.s3dx_ns, S3DX_NS_0_2);
         let xml = serialize_xml(&doc);
+        assert!(!xml.contains("svg3d="), "0.2 builder must not emit svg3d: {xml}");
         let result = parse_and_evaluate(&xml).unwrap();
         assert!(result.warnings.is_empty(), "{:?}", result.warnings);
         assert!(!result.instructions.is_empty());

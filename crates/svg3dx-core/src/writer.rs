@@ -22,17 +22,15 @@ fn write_element(out: &mut String, el: &Element, doc: &Document, depth: usize, i
 
     if is_root {
         write_root_ns_attrs(out, doc);
-        if doc.svg3d {
-            // Prefer authored svg3d when present; otherwise emit true.
-            if el.attr("svg3d").is_none() {
-                out.push_str(" svg3d=\"true\"");
-            }
-        }
     }
 
     for (key, value) in &el.attrs {
         if is_root && (key == "xmlns" || key.starts_with("xmlns:")) {
             continue; // emitted from doc.xmlns
+        }
+        // Drop legacy root `svg3d` (enablement is namespace-only).
+        if is_root && key == "svg3d" {
+            continue;
         }
         out.push(' ');
         out.push_str(&attr_name_for_serialize(key, doc));
@@ -231,7 +229,7 @@ mod tests {
 
     #[test]
     fn roundtrip_box_evaluates() {
-        let src = r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
+        let src = r##"<svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="g1">
@@ -253,8 +251,8 @@ mod tests {
 
     #[test]
     fn foreign_metadata_roundtrips() {
-        let src = r##"<svg svg3d="true" xmlns="http://www.w3.org/2000/svg"
-             xmlns:s3dx="urn:s3dx:draft:0.1"
+        let src = r##"<svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2"
              xmlns:acme="urn:acme:equipment:1.0">
           <metadata>
             <acme:profile version="1.0"/>
