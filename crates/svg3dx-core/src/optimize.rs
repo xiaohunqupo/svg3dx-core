@@ -1,12 +1,66 @@
 //! Official svg3dx document optimize (structural cleanup + explicit-form exclusivity).
 
 use indexmap::IndexMap;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
 use crate::parser::xml::parse_style_block;
 use crate::parser::{parse_xml, style_element_text, Document, Element, Namespace, Node};
 use crate::writer::{format_class_rules_css, serialize_xml};
+
+fn default_true() -> bool {
+    true
+}
+
+/// Which optimize passes to run (all on by default).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OptimizeOptions {
+    #[serde(default = "default_true")]
+    pub remove_unset_uses: bool,
+    #[serde(default = "default_true")]
+    pub remove_unreferenced_groups: bool,
+    #[serde(default = "default_true")]
+    pub remove_empty_nodes: bool,
+    #[serde(default = "default_true")]
+    pub remove_unused_materials: bool,
+    #[serde(default = "default_true")]
+    pub remove_unused_params: bool,
+    #[serde(default = "default_true")]
+    pub remove_empty_styles: bool,
+    #[serde(default = "default_true")]
+    pub remove_invalid_classes: bool,
+    #[serde(default = "default_true")]
+    pub normalize_forms: bool,
+}
+
+impl Default for OptimizeOptions {
+    fn default() -> Self {
+        Self {
+            remove_unset_uses: true,
+            remove_unreferenced_groups: true,
+            remove_empty_nodes: true,
+            remove_unused_materials: true,
+            remove_unused_params: true,
+            remove_empty_styles: true,
+            remove_invalid_classes: true,
+            normalize_forms: true,
+        }
+    }
+}
+
+impl OptimizeOptions {
+    pub fn any_enabled(&self) -> bool {
+        self.remove_unset_uses
+            || self.remove_unreferenced_groups
+            || self.remove_empty_nodes
+            || self.remove_unused_materials
+            || self.remove_unused_params
+            || self.remove_empty_styles
+            || self.remove_invalid_classes
+            || self.normalize_forms
+    }
+}
 
 /// Counters for optimize passes (aligned with studio UI).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -38,66 +92,95 @@ impl OptimizeStats {
     }
 }
 
-/// Parse → optimize → serialize.
+/// Parse → optimize → serialize (all passes).
 pub fn optimize_xml(input: &str) -> Result<(String, OptimizeStats)> {
+    optimize_xml_with(input, &OptimizeOptions::default())
+}
+
+/// Parse → optimize with selected passes → serialize.
+pub fn optimize_xml_with(
+    input: &str,
+    opts: &OptimizeOptions,
+) -> Result<(String, OptimizeStats)> {
     let mut doc = parse_xml(input)?;
-    let stats = optimize_document(&mut doc);
+    let stats = optimize_document_with(&mut doc, opts);
     Ok((serialize_xml(&doc), stats))
 }
 
-/// In-place document optimize. Preserves metadata, foreign NS, animations, and `ref(#id)`.
+/// In-place document optimize (all passes). Preserves metadata, foreign NS, animations, and `ref(#id)`.
 pub fn optimize_document(doc: &mut Document) -> OptimizeStats {
+    optimize_document_with(doc, &OptimizeOptions::default())
+}
+
+/// In-place document optimize with selected passes.
+pub fn optimize_document_with(doc: &mut Document, opts: &OptimizeOptions) -> OptimizeStats {
     let mut stats = OptimizeStats::default();
+    if !opts.any_enabled() {
+        return stats;
+    }
 
     // 1. Unset <s3dx:use>
-    remove_unset_uses(&mut doc.root, &mut stats);
+    if opts.remove_unset_uses {
+        remove_unset_uses(&mut doc.root, &mut stats);
+    }
 
     // 2. Unreferenced top-level defs <g id>
-    for _ in 0..32 {
-        let before = stats.removed_groups;
-        remove_unreferenced_defs_groups(doc, &mut stats);
-        if stats.removed_groups == before {
-            break;
+    if opts.remove_unreferenced_groups {
+        for _ in 0..32 {
+            let before = stats.removed_groups;
+            remove_unreferenced_defs_groups(doc, &mut stats);
+            if stats.removed_groups == before {
+                break;
+            }
         }
     }
 
     // 3. Empty containers then empty groups (iterate)
-    for _ in 0..64 {
-        let before = (
-            stats.removed_containers,
-            stats.removed_groups,
-        );
-        remove_empty_containers(&mut doc.root, &mut stats);
-        remove_empty_groups(&mut doc.root, &mut stats);
-        if (stats.removed_containers, stats.removed_groups) == before {
-            break;
+    if opts.remove_empty_nodes {
+        for _ in 0..64 {
+            let before = (stats.removed_containers, stats.removed_groups);
+            remove_empty_containers(&mut doc.root, &mut stats);
+            remove_empty_groups(&mut doc.root, &mut stats);
+            if (stats.removed_containers, stats.removed_groups) == before {
+                break;
+            }
         }
     }
 
     // Groups that lost their last use may now be unreferenced
-    for _ in 0..32 {
-        let before = stats.removed_groups;
-        remove_unreferenced_defs_groups(doc, &mut stats);
-        if stats.removed_groups == before {
-            break;
+    if opts.remove_unreferenced_groups {
+        for _ in 0..32 {
+            let before = stats.removed_groups;
+            remove_unreferenced_defs_groups(doc, &mut stats);
+            if stats.removed_groups == before {
+                break;
+            }
         }
     }
 
     // 4. Unused materials & params
-    remove_unused_materials(&mut doc.root, &mut stats);
-    remove_unused_params(doc, &mut stats);
+    if opts.remove_unused_materials {
+        remove_unused_materials(&mut doc.root, &mut stats);
+    }
+    if opts.remove_unused_params {
+        remove_unused_params(doc, &mut stats);
+    }
 
     // 5. Empty style rules (+ empty <style>)
-    remove_empty_style_rules(doc, &mut stats);
+    if opts.remove_empty_styles {
+        remove_empty_style_rules(doc, &mut stats);
+    }
 
     // 6. Invalid class tokens
-    remove_invalid_class_attrs(&mut doc.root, &doc.class_rules, &mut stats);
+    if opts.remove_invalid_classes {
+        remove_invalid_class_attrs(&mut doc.root, &doc.class_rules, &mut stats);
+    }
 
-    // 7. Sweep → child path only
-    normalize_sweep_child_paths(&mut doc.root, &mut stats);
-
-    // 8. Explicit form exclusivity only (no reverse inference)
-    normalize_explicit_forms(&mut doc.root, &mut stats);
+    // 7–8. Sweep → child path + explicit form exclusivity (no reverse inference)
+    if opts.normalize_forms {
+        normalize_sweep_child_paths(&mut doc.root, &mut stats);
+        normalize_explicit_forms(&mut doc.root, &mut stats);
+    }
 
     doc.reindex_ids();
     rebuild_class_rules(doc);
@@ -769,5 +852,27 @@ mod tests {
         assert!(stats.removed_params >= 1);
         assert!(!xml.contains("--UNUSED"));
         assert!(xml.contains("--H"));
+    }
+
+    #[test]
+    fn options_can_skip_form_normalize() {
+        let src = r##"<svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
+          <defs>
+            <g id="g">
+              <s3dx:arc form="angles" center="0 0 0" normal="0 0 1" radius="100"
+                        startAngle="0" angle="90" from="1 0 0" to="0 1 0"/>
+            </g>
+            <g id="unused"><s3dx:box length="2" width="2" height="2"/></g>
+          </defs>
+          <s3dx:model id="m" mode="solid" active="true"><s3dx:use href="#g"/></s3dx:model>
+        </svg>"##;
+        let mut opts = OptimizeOptions::default();
+        opts.normalize_forms = false;
+        let (xml, stats) = optimize_xml_with(src, &opts).unwrap();
+        assert_eq!(stats.removed_form_attrs, 0);
+        assert!(xml.contains("from="));
+        assert!(stats.removed_groups >= 1);
+        assert!(!xml.contains("id=\"unused\""));
     }
 }

@@ -3,17 +3,31 @@
 use std::collections::HashMap;
 
 use svg3dx_core::{
-    open_document_bytes, open_svg3dxz, optimize_xml, parse_and_evaluate_with, serialize_xml,
-    to_json, update_to_json, write_svg3dxz, DocumentSession, EvalOptions, Svg3dxPackage,
-    UpdateResult, Value,
+    open_document_bytes, open_svg3dxz, optimize_xml_with, parse_and_evaluate_with, serialize_xml,
+    to_json, update_to_json, write_svg3dxz, DocumentSession, EvalOptions, OptimizeOptions,
+    Svg3dxPackage, UpdateResult, Value,
 };
 use wasm_bindgen::prelude::*;
 
+fn parse_optimize_options(options_json: Option<&str>) -> Result<OptimizeOptions, JsValue> {
+    match options_json.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(OptimizeOptions::default()),
+        Some(raw) => serde_json::from_str(raw)
+            .map_err(|e| JsValue::from_str(&format!("invalid optimize options: {e}"))),
+    }
+}
+
 /// Optimize an svg3dx document (parse → official optimize → serialize).
-/// Returns JSON: `{ xml, stats, changed }` (string, not a JS Map).
+/// `options_json` is optional camelCase JSON matching `OptimizeOptions`
+/// (missing fields default to true). Returns JSON: `{ xml, stats, changed }`.
 #[wasm_bindgen(js_name = optimizeXml)]
-pub fn optimize_xml_js(input: &str) -> Result<String, JsValue> {
-    let (xml, stats) = optimize_xml(input).map_err(|e| JsValue::from_str(&e.to_string()))?;
+pub fn optimize_xml_js(
+    input: &str,
+    options_json: Option<String>,
+) -> Result<String, JsValue> {
+    let opts = parse_optimize_options(options_json.as_deref())?;
+    let (xml, stats) =
+        optimize_xml_with(input, &opts).map_err(|e| JsValue::from_str(&e.to_string()))?;
     let changed = stats.changed();
     let payload = serde_json::json!({
         "xml": xml,

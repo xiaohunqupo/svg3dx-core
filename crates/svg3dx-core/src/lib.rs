@@ -36,7 +36,10 @@ pub use instruction::{
     BoolOpKind, EvaluationResult, GeometryInstruction, MaterialDesc, ModelDesc, ModelUse,
     PrimitiveKind,
 };
-pub use optimize::{optimize_document, optimize_xml, OptimizeStats};
+pub use optimize::{
+    optimize_document, optimize_document_with, optimize_xml, optimize_xml_with, OptimizeOptions,
+    OptimizeStats,
+};
 pub use package::{
     normalize_package_path, open_document_bytes, open_svg3dxz, write_svg3dxz, Svg3dxPackage,
     MAIN_ENTRY,

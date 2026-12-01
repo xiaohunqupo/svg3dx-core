@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `OptimizeOptions` / `optimize_xml_with` / `optimize_document_with` so hosts can enable individual cleanup passes; WASM `optimizeXml` accepts optional camelCase options JSON
+
 ## [0.2.1] - 2026-11-30
 
 ### Fixed
