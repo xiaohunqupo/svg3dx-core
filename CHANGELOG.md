@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Host attribute resolve API: `resolve_host_attr` / `DocumentSession::resolve_attr_value` (document-root param scope; does not mutate metadata); WASM `Svg3dxSession.resolveAttr`; C `svg3dx_session_resolve_attr`
+
 ## [0.2.2] - 2026-12-01
 
 ### Added

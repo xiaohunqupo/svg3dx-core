@@ -50,6 +50,26 @@ fn find_primitive<'a>(
 }
 
 #[test]
+fn resolve_attr_value_uses_root_params_and_external_patch() {
+    let (mut session, _) = DocumentSession::open(&sample_svg("4")).unwrap();
+    let v = session
+        .resolve_attr_value("calc(var(--D)-10)")
+        .expect("calc should resolve");
+    assert_eq!(v, Value::Number(190.0));
+
+    let literal = session.resolve_attr_value("hello").expect("plain string");
+    assert_eq!(literal, Value::String("hello".into()));
+
+    let mut patch = HashMap::new();
+    patch.insert("D".into(), Value::Number(50.0));
+    session.patch_params(patch).unwrap();
+    let v2 = session
+        .resolve_attr_value("calc(var(--D)+1)")
+        .expect("calc after patch");
+    assert_eq!(v2, Value::Number(51.0));
+}
+
+#[test]
 fn open_assigns_node_ids_and_revision() {
     let (session, update) = DocumentSession::open(&sample_svg("4")).unwrap();
     assert_eq!(update.revision, 1);

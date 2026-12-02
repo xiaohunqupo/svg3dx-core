@@ -321,6 +321,21 @@ impl Svg3dxSession {
         self.store_update(update)
     }
 
+    /// Resolve an attribute expression in the document-root param scope.
+    /// Returns `{ ok: true, value }` or `{ ok: false, warning }` — never throws on
+    /// expression failure (hosts may show the raw string instead).
+    #[wasm_bindgen(js_name = resolveAttr)]
+    pub fn resolve_attr(&self, raw: &str) -> Result<JsValue, JsValue> {
+        let payload = match self.inner.resolve_attr_value(raw) {
+            Ok(value) => serde_json::json!({ "ok": true, "value": value }),
+            Err(w) => serde_json::json!({
+                "ok": false,
+                "warning": w.message,
+            }),
+        };
+        serde_wasm_bindgen::to_value(&payload).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
     #[wasm_bindgen(js_name = revision)]
     pub fn revision(&self) -> u64 {
         self.inner.revision()

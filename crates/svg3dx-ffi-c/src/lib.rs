@@ -330,6 +330,40 @@ pub extern "C" fn svg3dx_session_evaluate(session: *mut Svg3dxSession) -> *mut S
     }
 }
 
+/// Resolve an attribute expression in the session document-root param scope.
+///
+/// `raw` is a NUL-terminated UTF-8 C string. Returns JSON
+/// `{ "ok": true, "value": ... }` or `{ "ok": false, "warning": "..." }`.
+#[no_mangle]
+pub extern "C" fn svg3dx_session_resolve_attr(
+    session: *const Svg3dxSession,
+    raw: *const c_char,
+) -> *mut Svg3dxResult {
+    if session.is_null() {
+        return box_err("null session".into());
+    }
+    let text = match optional_cstr(raw) {
+        Ok(Some(s)) => s,
+        Ok(None) => String::new(),
+        Err(e) => return box_err(e),
+    };
+    let payload = match unsafe { &*session }.inner.resolve_attr_value(&text) {
+        Ok(value) => serde_json::json!({ "ok": true, "value": value }),
+        Err(w) => serde_json::json!({ "ok": false, "warning": w.message }),
+    };
+    match serde_json::to_string(&payload) {
+        Ok(json) => match CString::new(json) {
+            Ok(c) => Box::into_raw(Box::new(Svg3dxResult {
+                json: c,
+                warnings_len: 0,
+                ok: true,
+            })),
+            Err(_) => box_err("JSON contained NUL byte".into()),
+        },
+        Err(e) => box_err(e.to_string()),
+    }
+}
+
 /// Current session revision (increments on successful re-evaluate).
 #[no_mangle]
 pub extern "C" fn svg3dx_session_revision(session: *const Svg3dxSession) -> u64 {

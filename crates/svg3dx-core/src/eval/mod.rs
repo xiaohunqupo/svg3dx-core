@@ -666,6 +666,55 @@ fn push_root_scope(scope: &mut ParamScope, el: &Element) {
     scope.push_node(classes, inline, presentation);
 }
 
+/// Document-root parameter scope for host-side attribute resolution
+/// (metadata panels, BOM, etc.): class rules + filtered external overrides + root cascade.
+///
+/// Does not inject loop frames. Returns rejection warnings for non-whitelisted external keys.
+pub fn host_param_scope(
+    doc: &Document,
+    external: HashMap<String, Value>,
+) -> (ParamScope, Vec<String>) {
+    let mut warnings = Vec::new();
+    let mut scope = ParamScope::new();
+    let (kept, rejected) = crate::params::filter_external_params(doc, external);
+    for key in rejected {
+        warnings.push(format!(
+            "external param '{key}' ignored: only direct :root literals may be passed externally"
+        ));
+    }
+    scope.set_external(kept);
+
+    let mut class_map = HashMap::new();
+    for (class, props) in &doc.class_rules {
+        let mut parsed = IndexMap::new();
+        for (k, v) in props {
+            parsed.insert(k.clone(), Value::parse_literal(v));
+        }
+        class_map.insert(class.clone(), parsed);
+    }
+    scope.set_class_rules(class_map);
+    push_root_scope(&mut scope, &doc.root);
+    (scope, warnings)
+}
+
+/// Resolve an arbitrary attribute string in the document-root param scope
+/// (same expression language as geometry attrs). Does not walk or mutate metadata.
+///
+/// `ref(#id)` resolves to the world position of an `<s3dx:point>` (for hosts evaluating
+/// nsdef `point`-typed metadata fields).
+pub fn resolve_host_attr(
+    doc: &Document,
+    external: HashMap<String, Value>,
+    raw: &str,
+) -> std::result::Result<Value, crate::error::Warning> {
+    let (scope, _) = host_param_scope(doc, external);
+    let point_ref = |id: &str| -> std::result::Result<Value, crate::error::Warning> {
+        let p = point_world_position(doc, id, &scope)?;
+        Ok(Value::Vector(vec![p[0], p[1], p[2]]))
+    };
+    resolve_attr_with(raw, &scope, Some(&point_ref))
+}
+
 fn push_element_scope(scope: &mut ParamScope, el: &Element) {
     let classes = el.classes();
     let inline = parse_inline_styles(el.attr("style").unwrap_or(""));

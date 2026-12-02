@@ -4,8 +4,9 @@ use std::collections::HashMap;
 
 use crate::diff::{all_added, diff_instructions, NodeChange};
 use crate::error::{Error, Result};
+use crate::error::Warning;
 use crate::eval::{
-    evaluate_document, EvalBatch, EvalOptions, EvalPhase, ProgressiveEvalState,
+    evaluate_document, resolve_host_attr, EvalBatch, EvalOptions, EvalPhase, ProgressiveEvalState,
 };
 use crate::instruction::EvaluationResult;
 use crate::params::{filter_external_params, is_direct_param_value, Value};
@@ -301,6 +302,14 @@ impl DocumentSession {
     /// Force re-evaluation with current params/model.
     pub fn evaluate(&mut self) -> Result<UpdateResult> {
         self.evaluate_internal(Vec::new(), false)
+    }
+
+    /// Resolve an attribute string in this session's document-root param scope
+    /// (external overrides included). Does not read or modify metadata nodes.
+    ///
+    /// Intended for hosts evaluating expression-capable vendor metadata fields.
+    pub fn resolve_attr_value(&self, raw: &str) -> std::result::Result<Value, Warning> {
+        resolve_host_attr(&self.doc, self.external.clone(), raw)
     }
 
     /// Custom properties declared in `:root` / class rules (and root inline style if present).
