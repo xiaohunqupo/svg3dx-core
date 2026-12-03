@@ -146,6 +146,10 @@ impl DocumentSession {
         self.progressive.as_ref().map(|s| s.materials())
     }
 
+    pub fn progressive_textures(&self) -> Option<&[crate::instruction::TextureDesc]> {
+        self.progressive.as_ref().map(|s| s.textures())
+    }
+
     pub fn progressive_warnings(&self) -> Option<&[String]> {
         self.progressive.as_ref().map(|s| s.warnings())
     }

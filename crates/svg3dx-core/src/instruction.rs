@@ -13,6 +13,9 @@ pub struct EvaluationResult {
     /// Document-defined materials from `<s3dx:materials>` (built-ins are host-side).
     #[serde(default)]
     pub materials: Vec<MaterialDesc>,
+    /// Document-defined textures from `<s3dx:textures>` (procedural + external image).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub textures: Vec<TextureDesc>,
     pub active_model: Option<String>,
     pub warnings: Vec<String>,
     /// SMIL-shaped animation descriptors (draft 0.2 §10). Host clock samples these.
@@ -20,7 +23,7 @@ pub struct EvaluationResult {
     pub animations: Vec<AnimationDesc>,
 }
 
-/// Custom material from `<s3dx:material>` (metallic-roughness, draft 0.1).
+/// Custom material from `<s3dx:material>` (metallic-roughness + physical scalars, draft 0.2 §8).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MaterialDesc {
     pub id: String,
@@ -28,6 +31,96 @@ pub struct MaterialDesc {
     pub color: [f64; 4],
     pub metalness: f64,
     pub roughness: f64,
+    #[serde(default = "default_emissive")]
+    pub emissive: [f64; 3],
+    #[serde(default = "default_one")]
+    pub emissive_intensity: f64,
+    #[serde(default = "default_ior")]
+    pub ior: f64,
+    #[serde(default)]
+    pub transmission: f64,
+    #[serde(default)]
+    pub thickness: f64,
+    #[serde(default)]
+    pub clearcoat: f64,
+    #[serde(default)]
+    pub clearcoat_roughness: f64,
+    #[serde(default = "default_one")]
+    pub occlusion: f64,
+    #[serde(default = "default_normal_scale")]
+    pub normal_scale: [f64; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_map: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metalness_map: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roughness_map: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emissive_map: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normal_map: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occlusion_map: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orm_map: Option<String>,
+}
+
+fn default_emissive() -> [f64; 3] {
+    [0.0, 0.0, 0.0]
+}
+fn default_one() -> f64 {
+    1.0
+}
+fn default_ior() -> f64 {
+    1.5
+}
+fn default_normal_scale() -> [f64; 2] {
+    [1.0, 1.0]
+}
+
+/// Document texture from `<s3dx:texture>` (draft 0.2 §8.6).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TextureDesc {
+    pub id: String,
+    /// Function name: noise, checker, stripes, gradient, dots, normal-from-height, constant, image.
+    pub fn_name: String,
+    /// External image href when `fn_name == "image"` (never a data: URI).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub href: Option<String>,
+    #[serde(default = "default_resolution")]
+    pub resolution: u32,
+    #[serde(default = "default_wrap")]
+    pub wrap: String,
+    #[serde(default = "default_uv2")]
+    pub offset: [f64; 2],
+    #[serde(default = "default_repeat")]
+    pub repeat: [f64; 2],
+    #[serde(default)]
+    pub rotation: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_space: Option<String>,
+    /// Function-specific parameters (scale, octaves, colorA, …) as raw strings.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub params: IndexMap<String, String>,
+    /// False when the descriptor is invalid (e.g. image without href / data: URI).
+    #[serde(default = "default_true")]
+    pub valid: bool,
+}
+
+fn default_resolution() -> u32 {
+    256
+}
+fn default_wrap() -> String {
+    "repeat".into()
+}
+fn default_uv2() -> [f64; 2] {
+    [0.0, 0.0]
+}
+fn default_repeat() -> [f64; 2] {
+    [1.0, 1.0]
+}
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -171,7 +264,6 @@ pub enum PrimitiveKind {
     Prism,
     #[serde(rename = "sector-cylinder")]
     SectorCylinder,
-    Point,
     Line,
     Arc,
     Path,
@@ -198,7 +290,7 @@ impl PrimitiveKind {
             "prism" => Self::Prism,
             // Spec name is sector-cylinder; cutcylinder kept as a read alias.
             "sector-cylinder" | "cutcylinder" => Self::SectorCylinder,
-            "point" => Self::Point,
+            "point" => Self::Other,
             "line" => Self::Line,
             "arc" => Self::Arc,
             "path" => Self::Path,
@@ -224,7 +316,6 @@ impl PrimitiveKind {
             Self::Pyramid => "pyramid",
             Self::Prism => "prism",
             Self::SectorCylinder => "sector-cylinder",
-            Self::Point => "point",
             Self::Line => "line",
             Self::Arc => "arc",
             Self::Path => "path",

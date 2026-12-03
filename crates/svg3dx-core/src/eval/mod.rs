@@ -10,15 +10,15 @@ use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 
 use crate::error::{Error, Result};
-use crate::geometry::primitives::{filter_params, is_meta_attr, known_attrs};
+use crate::geometry::primitives::{filter_params, is_meta_attr, known_attrs_for_draft};
+use crate::parser::dom::S3DX_NS_0_2;
 use crate::geometry::Mat4x3;
 use crate::instruction::{
     BoolOpKind, EvaluationResult, GeometryInstruction, MaterialDesc, ModelDesc, ModelUse,
+    TextureDesc,
     PrimitiveKind,
 };
-use crate::params::{
-    resolve_attr, resolve_attr_no_ref, resolve_attr_with, ParamScope, Value,
-};
+use crate::params::{resolve_attr, resolve_attr_no_ref, ParamScope, Value};
 use crate::parser::{Document, Element, Namespace, Node as DomNode};
 
 pub struct EvalOptions {
@@ -111,6 +111,7 @@ pub struct ProgressiveEvalState {
     models: Vec<ModelDesc>,
     warnings: Vec<String>,
     materials: Vec<MaterialDesc>,
+    textures: Vec<TextureDesc>,
     animations: Vec<crate::animation::AnimationDesc>,
     group_cache: HashMap<String, Vec<GeometryInstruction>>,
     visiting: HashSet<String>,
@@ -194,8 +195,9 @@ impl ProgressiveEvalState {
             }
         }
 
-        // Materials / animations are DOM walks — available before geometry batches.
-        let materials = collect_materials(doc, &mut warnings);
+        // Materials / textures / animations are DOM walks — available before geometry batches.
+        let textures = collect_textures(doc, &mut warnings);
+        let materials = collect_materials(doc, &textures, &mut warnings);
         let animations = crate::animation::collect_animations(doc, &mut warnings);
 
         Ok(Self {
@@ -204,6 +206,7 @@ impl ProgressiveEvalState {
             models,
             warnings,
             materials,
+            textures,
             animations,
             group_cache: HashMap::new(),
             visiting: HashSet::new(),
@@ -232,6 +235,10 @@ impl ProgressiveEvalState {
 
     pub fn materials(&self) -> &[MaterialDesc] {
         &self.materials
+    }
+
+    pub fn textures(&self) -> &[TextureDesc] {
+        &self.textures
     }
 
     pub fn warnings(&self) -> &[String] {
@@ -385,6 +392,7 @@ impl ProgressiveEvalState {
             instructions: self.instructions.clone(),
             models: self.models.clone(),
             materials: self.materials.clone(),
+            textures: self.textures.clone(),
             active_model,
             warnings: self.warnings.clone(),
             animations: self.animations.clone(),
@@ -520,7 +528,12 @@ fn strip_inactive_groups(inst: &mut GeometryInstruction) {
     }
 }
 
-fn collect_materials(doc: &Document, warnings: &mut Vec<String>) -> Vec<MaterialDesc> {
+fn collect_materials(
+    doc: &Document,
+    textures: &[TextureDesc],
+    warnings: &mut Vec<String>,
+) -> Vec<MaterialDesc> {
+    let texture_ids: HashSet<&str> = textures.iter().map(|t| t.id.as_str()).collect();
     let mut by_id: IndexMap<String, MaterialDesc> = IndexMap::new();
     for el in doc.root.child_elements() {
         if !el.is_s3dx("materials") {
@@ -546,6 +559,17 @@ fn collect_materials(doc: &Document, warnings: &mut Vec<String>) -> Vec<Material
             let color = parse_material_color(child.attr("color"));
             let metalness = parse_material_scalar(child.attr("metalness"), 0.0);
             let roughness = parse_material_scalar(child.attr("roughness"), 0.5);
+            let emissive = parse_material_rgb(child.attr("emissive"), [0.0, 0.0, 0.0]);
+            let emissive_intensity =
+                parse_material_scalar(child.attr("emissiveIntensity"), 1.0);
+            let ior = parse_material_scalar(child.attr("ior"), 1.5);
+            let transmission = parse_material_scalar(child.attr("transmission"), 0.0);
+            let thickness = parse_material_scalar(child.attr("thickness"), 0.0);
+            let clearcoat = parse_material_scalar(child.attr("clearcoat"), 0.0);
+            let clearcoat_roughness =
+                parse_material_scalar(child.attr("clearcoatRoughness"), 0.0);
+            let occlusion = parse_material_scalar(child.attr("occlusion"), 1.0);
+            let normal_scale = parse_normal_scale(child.attr("normalScale"));
             by_id.insert(
                 id.clone(),
                 MaterialDesc {
@@ -553,11 +577,280 @@ fn collect_materials(doc: &Document, warnings: &mut Vec<String>) -> Vec<Material
                     color,
                     metalness,
                     roughness,
+                    emissive,
+                    emissive_intensity,
+                    ior,
+                    transmission,
+                    thickness,
+                    clearcoat,
+                    clearcoat_roughness,
+                    occlusion,
+                    normal_scale,
+                    color_map: parse_map_ref(
+                        child.attr("colorMap"),
+                        "colorMap",
+                        &texture_ids,
+                        warnings,
+                    ),
+                    metalness_map: parse_map_ref(
+                        child.attr("metalnessMap"),
+                        "metalnessMap",
+                        &texture_ids,
+                        warnings,
+                    ),
+                    roughness_map: parse_map_ref(
+                        child.attr("roughnessMap"),
+                        "roughnessMap",
+                        &texture_ids,
+                        warnings,
+                    ),
+                    emissive_map: parse_map_ref(
+                        child.attr("emissiveMap"),
+                        "emissiveMap",
+                        &texture_ids,
+                        warnings,
+                    ),
+                    normal_map: parse_map_ref(
+                        child.attr("normalMap"),
+                        "normalMap",
+                        &texture_ids,
+                        warnings,
+                    ),
+                    occlusion_map: parse_map_ref(
+                        child.attr("occlusionMap"),
+                        "occlusionMap",
+                        &texture_ids,
+                        warnings,
+                    ),
+                    orm_map: parse_map_ref(
+                        child.attr("ormMap"),
+                        "ormMap",
+                        &texture_ids,
+                        warnings,
+                    ),
                 },
             );
         }
     }
     by_id.into_values().collect()
+}
+
+const TEXTURE_FNS: &[&str] = &[
+    "noise",
+    "checker",
+    "stripes",
+    "gradient",
+    "dots",
+    "normal-from-height",
+    "constant",
+    "image",
+];
+
+const TEXTURE_PARAM_KEYS: &[&str] = &[
+    "scale",
+    "octaves",
+    "persistence",
+    "lacunarity",
+    "seed",
+    "contrast",
+    "colorA",
+    "colorB",
+    "axis",
+    "duty",
+    "ease",
+    "radius",
+    "source",
+    "strength",
+    "color",
+];
+
+fn collect_textures(doc: &Document, warnings: &mut Vec<String>) -> Vec<TextureDesc> {
+    let mut by_id: IndexMap<String, TextureDesc> = IndexMap::new();
+    for el in doc.root.child_elements() {
+        if !el.is_s3dx("textures") {
+            continue;
+        }
+        for child in el.child_elements() {
+            if !child.is_s3dx("texture") {
+                warnings.push(format!(
+                    "s3dx:textures ignores unexpected child <{}>",
+                    child.name
+                ));
+                continue;
+            }
+            let Some(id) = child.id().map(|s| s.to_string()) else {
+                warnings.push("s3dx:texture missing id — skipped".into());
+                continue;
+            };
+            if by_id.contains_key(&id) {
+                warnings.push(format!(
+                    "duplicate s3dx:texture id '{id}' — later definition wins"
+                ));
+            }
+            let fn_raw = child.attr("fn").unwrap_or("").trim().to_ascii_lowercase();
+            let fn_name = if TEXTURE_FNS.contains(&fn_raw.as_str()) {
+                fn_raw
+            } else {
+                warnings.push(format!(
+                    "s3dx:texture id '{id}' has unknown fn '{}' — host should fall back to white",
+                    child.attr("fn").unwrap_or("")
+                ));
+                fn_raw
+            };
+            let mut valid = true;
+            let mut href = child.attr("href").map(|s| s.trim().to_string());
+            if fn_name == "image" {
+                match href.as_deref() {
+                    None | Some("") => {
+                        warnings.push(format!(
+                            "s3dx:texture id '{id}' fn=image missing href — invalid"
+                        ));
+                        href = None;
+                        valid = false;
+                    }
+                    Some(h) if h.to_ascii_lowercase().starts_with("data:") => {
+                        warnings.push(format!(
+                            "s3dx:texture id '{id}' fn=image data: URI forbidden — invalid"
+                        ));
+                        href = None;
+                        valid = false;
+                    }
+                    Some(_) => {}
+                }
+            } else if href.is_some() {
+                warnings.push(format!(
+                    "s3dx:texture id '{id}' href ignored unless fn=image"
+                ));
+                href = None;
+            }
+
+            let resolution = parse_material_scalar(child.attr("resolution"), 256.0)
+                .round()
+                .clamp(16.0, 2048.0) as u32;
+            let wrap_raw = child.attr("wrap").unwrap_or("repeat").trim();
+            let wrap = match wrap_raw {
+                "clamp" => "clamp".into(),
+                "mirror" => "mirror".into(),
+                "repeat" => "repeat".into(),
+                other => {
+                    if child.attr("wrap").is_some() {
+                        warnings.push(format!(
+                            "s3dx:texture id '{id}' unknown wrap '{other}' — using repeat"
+                        ));
+                    }
+                    "repeat".into()
+                }
+            };
+            let offset = parse_uv2(child.attr("offset"), [0.0, 0.0]);
+            let repeat = parse_uv2(child.attr("repeat"), [1.0, 1.0]);
+            let rotation = parse_material_scalar(child.attr("rotation"), 0.0);
+            let color_space = child.attr("colorSpace").and_then(|s| {
+                let t = s.trim().to_ascii_lowercase();
+                match t.as_str() {
+                    "srgb" | "linear" => Some(t),
+                    _ => {
+                        warnings.push(format!(
+                            "s3dx:texture id '{id}' unknown colorSpace '{s}' — ignored"
+                        ));
+                        None
+                    }
+                }
+            });
+
+            let mut params = IndexMap::new();
+            if fn_name != "image" {
+                for key in TEXTURE_PARAM_KEYS {
+                    if let Some(v) = child.attr(key) {
+                        params.insert((*key).to_string(), v.to_string());
+                    }
+                }
+            }
+
+            by_id.insert(
+                id.clone(),
+                TextureDesc {
+                    id,
+                    fn_name,
+                    href,
+                    resolution,
+                    wrap,
+                    offset,
+                    repeat,
+                    rotation,
+                    color_space,
+                    params,
+                    valid,
+                },
+            );
+        }
+    }
+    let textures: Vec<TextureDesc> = by_id.into_values().collect();
+    let texture_ids: HashSet<&str> = textures.iter().map(|t| t.id.as_str()).collect();
+    for tex in &textures {
+        if tex.fn_name != "normal-from-height" {
+            continue;
+        }
+        let Some(source) = tex.params.get("source").map(|s| s.trim()).filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        match parse_paint_url_hash(source) {
+            Some(src_id) if texture_ids.contains(src_id.as_str()) && src_id != tex.id => {}
+            Some(src_id) if src_id == tex.id => {
+                warnings.push(format!(
+                    "s3dx:texture id '{}' source cannot reference itself — ignored at bake",
+                    tex.id
+                ));
+            }
+            Some(src_id) => {
+                warnings.push(format!(
+                    "s3dx:texture id '{}' source url(#{src_id}) not found in textures",
+                    tex.id
+                ));
+            }
+            None => {
+                warnings.push(format!(
+                    "s3dx:texture id '{}' source='{source}' must be url(#id)",
+                    tex.id
+                ));
+            }
+        }
+    }
+    textures
+}
+
+fn parse_map_ref(
+    raw: Option<&str>,
+    attr: &str,
+    texture_ids: &HashSet<&str>,
+    warnings: &mut Vec<String>,
+) -> Option<String> {
+    let Some(raw) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return None;
+    };
+    if let Some(id) = parse_paint_url_hash(raw) {
+        if !texture_ids.contains(id.as_str()) {
+            warnings.push(format!(
+                "s3dx:material {attr}=url(#{id}) — texture id not found"
+            ));
+        }
+        return Some(id);
+    }
+    warnings.push(format!(
+        "s3dx:material {attr}='{raw}' must be url(#id) — ignored"
+    ));
+    None
+}
+
+fn parse_paint_url_hash(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    let rest = s.strip_prefix("url(")?.trim();
+    let inner = rest.strip_suffix(')')?.trim();
+    let hash = inner.strip_prefix('#')?;
+    if hash.is_empty() || hash.contains(|c: char| c.is_whitespace()) {
+        return None;
+    }
+    Some(hash.to_string())
 }
 
 fn parse_material_color(raw: Option<&str>) -> [f64; 4] {
@@ -569,6 +862,39 @@ fn parse_material_color(raw: Option<&str>) -> [f64; 4] {
         Value::Vector(v) if v.len() == 3 => [v[0], v[1], v[2], 1.0],
         Value::Number(n) => [n, n, n, 1.0],
         _ => [1.0, 1.0, 1.0, 1.0],
+    }
+}
+
+fn parse_material_rgb(raw: Option<&str>, default: [f64; 3]) -> [f64; 3] {
+    let Some(raw) = raw else {
+        return default;
+    };
+    match Value::parse_literal(raw) {
+        Value::Vector(v) if v.len() >= 3 => [v[0], v[1], v[2]],
+        Value::Number(n) => [n, n, n],
+        _ => default,
+    }
+}
+
+fn parse_normal_scale(raw: Option<&str>) -> [f64; 2] {
+    let Some(raw) = raw else {
+        return [1.0, 1.0];
+    };
+    match Value::parse_literal(raw) {
+        Value::Vector(v) if v.len() >= 2 => [v[0], v[1]],
+        Value::Number(n) => [n, n],
+        _ => [1.0, 1.0],
+    }
+}
+
+fn parse_uv2(raw: Option<&str>, default: [f64; 2]) -> [f64; 2] {
+    let Some(raw) = raw else {
+        return default;
+    };
+    match Value::parse_literal(raw) {
+        Value::Vector(v) if v.len() >= 2 => [v[0], v[1]],
+        Value::Number(n) => [n, n],
+        _ => default,
     }
 }
 
@@ -700,19 +1026,13 @@ pub fn host_param_scope(
 /// Resolve an arbitrary attribute string in the document-root param scope
 /// (same expression language as geometry attrs). Does not walk or mutate metadata.
 ///
-/// `ref(#id)` resolves to the world position of an `<s3dx:point>` (for hosts evaluating
-/// nsdef `point`-typed metadata fields).
 pub fn resolve_host_attr(
     doc: &Document,
     external: HashMap<String, Value>,
     raw: &str,
 ) -> std::result::Result<Value, crate::error::Warning> {
     let (scope, _) = host_param_scope(doc, external);
-    let point_ref = |id: &str| -> std::result::Result<Value, crate::error::Warning> {
-        let p = point_world_position(doc, id, &scope)?;
-        Ok(Value::Vector(vec![p[0], p[1], p[2]]))
-    };
-    resolve_attr_with(raw, &scope, Some(&point_ref))
+    resolve_attr(raw, &scope)
 }
 
 fn push_element_scope(scope: &mut ParamScope, el: &Element) {
@@ -816,8 +1136,7 @@ fn eval_group(
 ) -> Vec<GeometryInstruction> {
     push_element_scope(scope, el);
 
-    // Align with `point_world_position`: named groups include their own
-    // `s3dx:transform` (and ancestors) so `ref(#id)` inverts in the same frame.
+    // Named groups include their own `s3dx:transform` (and ancestors) in world_xf.
     // Instruction transforms still stay on the wrapper Group (gizmo-friendly).
     let world_xf = if let Some(id) = el.id() {
         element_world_xf(doc, id, scope).unwrap_or(world_xf)
@@ -938,14 +1257,15 @@ fn eval_s3dx(
     }
     if matches!(
         el.name.as_str(),
-        "model" | "section" | "materials" | "material" | "animate" | "animateTransform"
+        "model" | "section" | "materials" | "material" | "textures" | "texture"
+            | "animate" | "animateTransform"
     ) {
         return Vec::new();
     }
     eval_primitive(el, doc, scope, parent_xf, world_xf, path, warnings)
 }
 
-/// World transform of the element with `id` (ancestors · self), same frame as point_world.
+/// World transform of the element with `id` (ancestors · self).
 fn element_world_xf(
     doc: &Document,
     id: &str,
@@ -983,66 +1303,6 @@ fn element_world_xf(
         cur = el;
     }
     Ok(world_xf)
-}
-
-/// World position of `<s3dx:point id>` = ancestors·self·at.
-fn point_world_position(
-    doc: &Document,
-    id: &str,
-    base_scope: &ParamScope,
-) -> std::result::Result<[f64; 3], crate::error::Warning> {
-    use crate::error::Warning;
-    let path = doc
-        .id_index
-        .get(id)
-        .ok_or_else(|| Warning::new(format!("ref(#{id}): id not found")))?;
-
-    let mut scope = base_scope.clone_params_only();
-    push_root_scope(&mut scope, &doc.root);
-
-    let mut world_xf = Mat4x3::identity();
-    let mut cur = &doc.root;
-
-    for (depth, &idx) in path.iter().enumerate() {
-        let child = cur
-            .children
-            .get(idx)
-            .ok_or_else(|| Warning::new(format!("ref(#{id}): broken id path")))?;
-        let DomNode::Element(el) = child else {
-            return Err(Warning::new(format!("ref(#{id}): broken id path")));
-        };
-        push_element_scope(&mut scope, el);
-        let local_xf = match el.s3dx_attr("transform") {
-            Some(raw) => match resolve_attr_no_ref(raw, &scope) {
-                Ok(v) => Mat4x3::from_value(&v).unwrap_or_else(|_| Mat4x3::identity()),
-                Err(_) => Mat4x3::identity(),
-            },
-            None => Mat4x3::identity(),
-        };
-        world_xf = local_xf.then(world_xf);
-        if depth + 1 == path.len() {
-            if !el.is_s3dx("point") {
-                return Err(Warning::new(format!(
-                    "ref(#{id}): target is not s3dx:point"
-                )));
-            }
-            let at = match el.attr("at") {
-                Some(raw) => resolve_attr_no_ref(raw, &scope)?,
-                None => Value::Vector(vec![0.0, 0.0, 0.0]),
-            };
-            let p = match at.as_vector() {
-                Some(v) if v.len() >= 3 => [v[0], v[1], v[2]],
-                _ => {
-                    return Err(Warning::new(format!(
-                        "s3dx:point #{id} @at must be a 3D point"
-                    )));
-                }
-            };
-            return Ok(world_xf.transform_point(p));
-        }
-        cur = el;
-    }
-    Err(Warning::new(format!("ref(#{id}): empty id path")))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1224,22 +1484,6 @@ fn eval_bool(
     }
     // Skipped if/if-not branches are preview-only — never boolean operands.
     operands.retain(|o| !o.is_inactive());
-    let before = operands.len();
-    operands.retain(|o| {
-        !matches!(
-            o,
-            GeometryInstruction::Primitive {
-                kind: PrimitiveKind::Point,
-                ..
-            }
-        )
-    });
-    if operands.len() != before {
-        warnings.push(format!(
-            "s3dx:{} skipped s3dx:point operand(s) (positioning points are not boolean solids)",
-            op.as_str()
-        ));
-    }
     let styles = scope.resolved_styles();
     scope.pop_node();
 
@@ -1366,10 +1610,15 @@ fn eval_primitive(
     doc: &Document,
     scope: &mut ParamScope,
     parent_xf: Mat4x3,
-    world_xf: Mat4x3,
+    _world_xf: Mat4x3,
     path: &mut PathCtx,
     warnings: &mut Vec<String>,
 ) -> Vec<GeometryInstruction> {
+    if el.name == "point" {
+        warnings.push("s3dx:point is not supported in draft 0.2 — skipped".into());
+        return Vec::new();
+    }
+
     let kind = PrimitiveKind::from_local_name(&el.name);
     if kind == PrimitiveKind::Other {
         warnings.push(format!("unknown s3dx:{} — skipped", el.name));
@@ -1377,72 +1626,34 @@ fn eval_primitive(
     }
 
     let node_id = path.next(kind.as_str());
+    let draft_ns = doc.s3dx_ns.as_str();
 
     push_element_scope(scope, el);
 
     let local_xf = parse_transform_attr(el, scope, warnings);
     let xf = local_xf.then(parent_xf);
-    // Full consumer world for live `ref(#id)` (nested groups keep instruction
-    // transforms on wrappers, so `parent_xf` is often identity here).
-    let consumer_world = local_xf.then(world_xf);
     let styles = scope.resolved_styles();
 
-    let allow_ref = kind != PrimitiveKind::Point;
-    let ref_base_scope = scope.clone_params_only();
-    let point_ref = |id: &str| -> std::result::Result<Value, crate::error::Warning> {
-        let world = point_world_position(doc, id, &ref_base_scope)?;
-        let inv = consumer_world.try_inverse().ok_or_else(|| {
-            crate::error::Warning::new(format!(
-                "ref(#{id}): consumer transform not invertible"
-            ))
-        })?;
-        let local = inv.transform_point(world);
-        Ok(Value::Vector(local.to_vec()))
-    };
-
-    // Keep meta attrs that this kind lists (e.g. gltf/@href); filter_params
-    // applies the same rule as a second pass for construct-child merges.
-    let known = known_attrs(kind);
+    let known = known_attrs_for_draft(draft_ns, kind);
     let mut params = IndexMap::new();
-    let mut attr_failed = false;
     for (name, raw) in &el.attrs {
         let listed = known.iter().any(|n| *n == name.as_str());
         if is_meta_attr(name) && !listed {
             continue;
         }
-        let resolved = if allow_ref && raw.contains("ref(") {
-            resolve_attr_with(raw, scope, Some(&point_ref))
-        } else if kind == PrimitiveKind::Point && name == "at" {
-            resolve_attr_no_ref(raw, scope)
-        } else {
-            resolve_attr(raw, scope)
-        };
-        match resolved {
+        match resolve_attr(raw, scope) {
             Ok(v) => {
                 params.insert(name.clone(), v);
             }
             Err(w) => {
                 warnings.push(format!("s3dx:{} @{name}: {}", el.name, w.message));
-                if raw.contains("ref(") {
-                    attr_failed = true;
-                }
             }
         }
     }
 
-    if attr_failed {
-        scope.pop_node();
-        return Vec::new();
-    }
+    collect_construct_children(kind, el, scope, draft_ns, &mut params, warnings);
 
-    collect_construct_children(kind, el, scope, &mut params, warnings, Some(&point_ref));
-
-    // Default `at` for positioning points.
-    if kind == PrimitiveKind::Point && !params.contains_key("at") {
-        params.insert("at".into(), Value::Vector(vec![0.0, 0.0, 0.0]));
-    }
-
-    let params = filter_params(kind, params, warnings);
+    let params = filter_params(draft_ns, kind, params, warnings);
 
     if kind == PrimitiveKind::Gltf {
         if let Some(Value::String(href)) = params.get("href") {
@@ -1495,19 +1706,17 @@ fn eval_child_attrs(
     child: &Element,
     scope: &ParamScope,
     warnings: &mut Vec<String>,
-    point_ref: Option<&dyn Fn(&str) -> std::result::Result<Value, crate::error::Warning>>,
+    skip_attrs: &[&str],
 ) -> IndexMap<String, Value> {
     let mut map = IndexMap::new();
     for (name, raw) in &child.attrs {
         if is_meta_attr(name) {
             continue;
         }
-        let resolved = if raw.contains("ref(") {
-            resolve_attr_with(raw, scope, point_ref)
-        } else {
-            resolve_attr(raw, scope)
-        };
-        match resolved {
+        if skip_attrs.iter().any(|s| *s == name.as_str()) {
+            continue;
+        }
+        match resolve_attr(raw, scope) {
             Ok(v) => {
                 map.insert(name.clone(), v);
             }
@@ -1519,13 +1728,36 @@ fn eval_child_attrs(
     map
 }
 
-/// Evaluate `<s3dx:section>`: pose attrs + optional `s3dx:transform` + 2D SVG shapes.
+const SECTION_POSE_ATTRS: &[&str] = &["origin", "normal", "xDir"];
+
+/// Default revolve section orientation: section XY → body XOZ (`s3dx:revolve`).
+const REVOLVE_DEFAULT_SECTION_M: [f64; 12] = [1., 0., 0., 0., 0., 1., 0., -1., 0., 0., 0., 0.];
+
+fn inject_revolve_section_default(section: &mut IndexMap<String, Value>) {
+    let has_pose = SECTION_POSE_ATTRS
+        .iter()
+        .any(|k| section.contains_key(*k));
+    if section.contains_key("transform") || has_pose {
+        return;
+    }
+    let mut xf_map = IndexMap::new();
+    xf_map.insert("m".into(), Value::Vector(REVOLVE_DEFAULT_SECTION_M.to_vec()));
+    section.insert("transform".into(), Value::Map(xf_map));
+}
+
+/// Evaluate `<s3dx:section>`: optional `s3dx:transform` + 2D SVG shapes (draft 0.2: pose via transform only).
 fn eval_section(
     el: &Element,
     scope: &mut ParamScope,
     warnings: &mut Vec<String>,
+    draft_ns: &str,
 ) -> IndexMap<String, Value> {
-    let mut map = eval_child_attrs(el, scope, warnings, None);
+    let skip = if draft_ns == S3DX_NS_0_2 {
+        SECTION_POSE_ATTRS
+    } else {
+        &[]
+    };
+    let mut map = eval_child_attrs(el, scope, warnings, skip);
     let xf = parse_transform_attr(el, scope, warnings);
     if xf != Mat4x3::identity() {
         let mut xf_map = IndexMap::new();
@@ -1550,7 +1782,7 @@ fn eval_section(
             ));
             continue;
         }
-        let mut shape = eval_child_attrs(child, scope, warnings, None);
+        let mut shape = eval_child_attrs(child, scope, warnings, &[]);
         shape.insert("tag".into(), Value::String(child.name.clone()));
         shapes.push(Value::Map(shape));
     }
@@ -1569,13 +1801,12 @@ fn eval_path(
     el: &Element,
     scope: &ParamScope,
     warnings: &mut Vec<String>,
-    point_ref: Option<&dyn Fn(&str) -> std::result::Result<Value, crate::error::Warning>>,
 ) -> IndexMap<String, Value> {
-    let mut map = eval_child_attrs(el, scope, warnings, point_ref);
+    let mut map = eval_child_attrs(el, scope, warnings, &[]);
     let mut segments = Vec::new();
     for child in el.child_elements() {
         if child.is_s3dx("line") || child.is_s3dx("arc") {
-            let mut seg = eval_child_attrs(child, scope, warnings, point_ref);
+            let mut seg = eval_child_attrs(child, scope, warnings, &[]);
             seg.insert("tag".into(), Value::String(child.name.clone()));
             segments.push(Value::Map(seg));
         } else {
@@ -1609,24 +1840,24 @@ fn collect_construct_children(
     kind: PrimitiveKind,
     el: &Element,
     scope: &mut ParamScope,
+    draft_ns: &str,
     params: &mut IndexMap<String, Value>,
     warnings: &mut Vec<String>,
-    point_ref: Option<&dyn Fn(&str) -> std::result::Result<Value, crate::error::Warning>>,
 ) {
     let mut sections = Vec::new();
     let mut path_from_child = None;
 
     for child in el.child_elements() {
         if child.is_s3dx("section") {
-            sections.push(Value::Map(eval_section(child, scope, warnings)));
+            sections.push(Value::Map(eval_section(child, scope, warnings, draft_ns)));
         } else if child.is_s3dx("path") {
-            path_from_child = Some(Value::Map(eval_path(child, scope, warnings, point_ref)));
+            path_from_child = Some(Value::Map(eval_path(child, scope, warnings)));
         }
     }
 
     if kind == PrimitiveKind::Path {
         // Standalone path: fold segment children into params.
-        let evaluated = eval_path(el, scope, warnings, point_ref);
+        let evaluated = eval_path(el, scope, warnings);
         if evaluated.contains_key("segments") {
             params.shift_remove("points");
         }
@@ -1639,7 +1870,13 @@ fn collect_construct_children(
     match kind {
         PrimitiveKind::Extrude | PrimitiveKind::Revolve => {
             if sections.len() == 1 {
-                params.insert("section".into(), sections.remove(0));
+                let mut sec = sections.remove(0);
+                if kind == PrimitiveKind::Revolve {
+                    if let Value::Map(ref mut m) = sec {
+                        inject_revolve_section_default(m);
+                    }
+                }
+                params.insert("section".into(), sec);
             } else if sections.is_empty() {
                 warnings.push(format!(
                     "s3dx:{} requires exactly one <s3dx:section>",

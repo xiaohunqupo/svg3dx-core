@@ -234,7 +234,7 @@ mod tests {
           <defs>
             <g id="g1">
               <s3dx:box length="1" width="2" height="3"
-                        lengthVec="1 0 0" widthVec="0 1 0"/>
+/>
             </g>
           </defs>
           <s3dx:model id="m" mode="solid" active="true">

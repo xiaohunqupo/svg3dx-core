@@ -69,6 +69,7 @@ pub struct OptimizeStats {
     pub removed_groups: u32,
     pub removed_containers: u32,
     pub removed_materials: u32,
+    pub removed_textures: u32,
     pub removed_params: u32,
     pub removed_styles: u32,
     pub removed_class_attrs: u32,
@@ -81,6 +82,7 @@ impl OptimizeStats {
             + self.removed_groups
             + self.removed_containers
             + self.removed_materials
+            + self.removed_textures
             + self.removed_params
             + self.removed_styles
             + self.removed_class_attrs
@@ -107,7 +109,7 @@ pub fn optimize_xml_with(
     Ok((serialize_xml(&doc), stats))
 }
 
-/// In-place document optimize (all passes). Preserves metadata, foreign NS, animations, and `ref(#id)`.
+/// In-place document optimize (all passes). Preserves metadata, foreign NS, and animations.
 pub fn optimize_document(doc: &mut Document) -> OptimizeStats {
     optimize_document_with(doc, &OptimizeOptions::default())
 }
@@ -158,9 +160,10 @@ pub fn optimize_document_with(doc: &mut Document, opts: &OptimizeOptions) -> Opt
         }
     }
 
-    // 4. Unused materials & params
+    // 4. Unused materials / textures & params
     if opts.remove_unused_materials {
         remove_unused_materials(&mut doc.root, &mut stats);
+        remove_unused_textures(&mut doc.root, &mut stats);
     }
     if opts.remove_unused_params {
         remove_unused_params(doc, &mut stats);
@@ -234,29 +237,6 @@ fn collect_use_hrefs(el: &Element, out: &mut std::collections::HashSet<String>) 
     }
 }
 
-/// Collect live `ref(#id)` targets from attribute values (draft 0.2).
-fn collect_ref_targets(el: &Element, out: &mut std::collections::HashSet<String>) {
-    for v in el.attrs.values() {
-        collect_ref_targets_in_str(v, out);
-    }
-    for child in el.child_elements() {
-        collect_ref_targets(child, out);
-    }
-}
-
-fn collect_ref_targets_in_str(s: &str, out: &mut std::collections::HashSet<String>) {
-    let mut rest = s;
-    while let Some(idx) = rest.find("ref(#") {
-        rest = &rest[idx + 5..];
-        let end = rest.find(')').unwrap_or(rest.len());
-        let id = rest[..end].trim();
-        if !id.is_empty() {
-            out.insert(id.to_string());
-        }
-        rest = if end < rest.len() { &rest[end + 1..] } else { "" };
-    }
-}
-
 fn collect_subtree_ids(el: &Element, out: &mut std::collections::HashSet<String>) {
     if let Some(id) = el.id() {
         out.insert(id.to_string());
@@ -269,8 +249,6 @@ fn collect_subtree_ids(el: &Element, out: &mut std::collections::HashSet<String>
 fn remove_unreferenced_defs_groups(doc: &mut Document, stats: &mut OptimizeStats) {
     let mut use_hrefs = std::collections::HashSet::new();
     collect_use_hrefs(&doc.root, &mut use_hrefs);
-    let mut ref_targets = std::collections::HashSet::new();
-    collect_ref_targets(&doc.root, &mut ref_targets);
 
     let Some(defs) = doc
         .root
@@ -292,8 +270,7 @@ fn remove_unreferenced_defs_groups(doc: &mut Document, stats: &mut OptimizeStats
                 .id()
                 .map(|id| use_hrefs.contains(id))
                 .unwrap_or(false);
-            let kept_by_ref = ids.iter().any(|id| ref_targets.contains(id));
-            if kept_by_use || kept_by_ref {
+            if kept_by_use {
                 true
             } else {
                 stats.removed_groups += 1;
@@ -368,6 +345,16 @@ fn parse_url_hash(raw: &str) -> Option<String> {
     }
 }
 
+const MATERIAL_MAP_ATTRS: &[&str] = &[
+    "colorMap",
+    "metalnessMap",
+    "roughnessMap",
+    "emissiveMap",
+    "normalMap",
+    "occlusionMap",
+    "ormMap",
+];
+
 fn remove_unused_materials(root: &mut Element, stats: &mut OptimizeStats) {
     let mut used = std::collections::HashSet::new();
     collect_used_material_ids(root, &mut used);
@@ -397,6 +384,89 @@ fn remove_unused_materials(root: &mut Element, stats: &mut OptimizeStats) {
     // Drop empty materials blocks
     root.children.retain(|n| match n {
         Node::Element(e) if e.is_s3dx("materials") && is_effectively_empty(e) => false,
+        _ => true,
+    });
+}
+
+fn collect_used_texture_ids(root: &Element, out: &mut std::collections::HashSet<String>) {
+    for child in root.child_elements() {
+        if child.is_s3dx("materials") {
+            for mat in child.child_elements() {
+                if !mat.is_s3dx("material") {
+                    continue;
+                }
+                for attr in MATERIAL_MAP_ATTRS {
+                    if let Some(v) = mat.attr(attr) {
+                        if let Some(id) = parse_url_hash(v) {
+                            out.insert(id);
+                        }
+                    }
+                }
+            }
+        }
+        if child.is_s3dx("textures") {
+            for tex in child.child_elements() {
+                if !tex.is_s3dx("texture") {
+                    continue;
+                }
+                if let Some(src) = tex.attr("source") {
+                    if let Some(id) = parse_url_hash(src) {
+                        out.insert(id);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn remove_unused_textures(root: &mut Element, stats: &mut OptimizeStats) {
+    let mut used = std::collections::HashSet::new();
+    collect_used_texture_ids(root, &mut used);
+    // Keep textures referenced by other textures (normal-from-height source).
+    let mut growing = true;
+    while growing {
+        growing = false;
+        for child in root.child_elements() {
+            if !child.is_s3dx("textures") {
+                continue;
+            }
+            for tex in child.child_elements() {
+                if !tex.is_s3dx("texture") {
+                    continue;
+                }
+                let Some(id) = tex.id() else { continue };
+                if !used.contains(id) {
+                    continue;
+                }
+                if let Some(src) = tex.attr("source") {
+                    if let Some(sid) = parse_url_hash(src) {
+                        if used.insert(sid) {
+                            growing = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for child in root.child_elements_mut() {
+        if child.is_s3dx("textures") {
+            child.children.retain(|n| match n {
+                Node::Element(e) if e.is_s3dx("texture") => {
+                    if let Some(id) = e.id() {
+                        if !used.contains(id) {
+                            stats.removed_textures += 1;
+                            return false;
+                        }
+                    }
+                    true
+                }
+                _ => true,
+            });
+        }
+    }
+    root.children.retain(|n| match n {
+        Node::Element(e) if e.is_s3dx("textures") && is_effectively_empty(e) => false,
         _ => true,
     });
 }
@@ -757,21 +827,19 @@ mod tests {
     }
 
     #[test]
-    fn preserves_ref_and_animate() {
+    fn preserves_animate() {
         let src = r##"<svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <style>:root { --H: 100; }</style>
           <s3dx:animate attributeName="--H" from="80" to="160" dur="2s" repeat="0"/>
           <defs>
             <g id="main">
-              <s3dx:point id="A" at="0 0 0"/>
-              <s3dx:line from="ref(#A)" to="100 0 0"/>
+              <s3dx:line from="0 0 0" to="100 0 0"/>
             </g>
           </defs>
           <s3dx:model id="m" mode="solid" active="true"><s3dx:use href="#main"/></s3dx:model>
         </svg>"##;
         let (xml, _) = optimize_xml(src).unwrap();
-        assert!(xml.contains("ref(#A)"));
         assert!(xml.contains("s3dx:animate"));
         assert!(
             xml.contains("--H: 100") || xml.contains("--H:100"),
@@ -780,20 +848,19 @@ mod tests {
     }
 
     #[test]
-    fn keeps_defs_group_needed_only_by_ref() {
+    fn removes_unreferenced_point_only_group() {
         let src = r##"<svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="anchors"><s3dx:point id="A" at="0 0 0"/></g>
-            <g id="geom"><s3dx:line from="ref(#A)" to="100 0 0"/></g>
+            <g id="geom"><s3dx:line from="0 0 0" to="100 0 0"/></g>
           </defs>
           <s3dx:model id="m" mode="solid" active="true"><s3dx:use href="#geom"/></s3dx:model>
         </svg>"##;
         let (xml, stats) = optimize_xml(src).unwrap();
-        assert_eq!(stats.removed_groups, 0);
-        assert!(xml.contains("id=\"anchors\""));
-        assert!(xml.contains("id=\"A\""));
-        assert!(xml.contains("ref(#A)"));
+        assert!(stats.removed_groups >= 1);
+        assert!(!xml.contains("id=\"anchors\""));
+        assert!(xml.contains("id=\"geom\""));
     }
 
     #[test]

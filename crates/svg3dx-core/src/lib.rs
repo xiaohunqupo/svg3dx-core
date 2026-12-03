@@ -34,6 +34,7 @@ pub use eval::{
 };
 pub use instruction::{
     BoolOpKind, EvaluationResult, GeometryInstruction, MaterialDesc, ModelDesc, ModelUse,
+    TextureDesc,
     PrimitiveKind,
 };
 pub use optimize::{
@@ -166,7 +167,7 @@ mod tests {
           <defs>
             <g id="g1">
               <s3dx:box length="1" width="2" height="3"
-                        lengthVec="1 0 0" widthVec="0 1 0"/>
+/>
             </g>
           </defs>
           <s3dx:model id="m" mode="solid" active="true">
@@ -248,7 +249,7 @@ mod tests {
           <defs>
             <g id="g" class="box">
               <s3dx:box length="var(--W)" width="var(--W)" height="var(--H)"
-                        lengthVec="1 0 0" widthVec="0 1 0"/>
+/>
             </g>
           </defs>
           <s3dx:model id="m" mode="solid" active="true">
@@ -273,11 +274,11 @@ mod tests {
               <s3dx:sphere radius="var(--R)" center="0 0 0"/>
               <s3dx:if test="var(--R) = 50">
                 <s3dx:box length="1" width="1" height="1"
-                          lengthVec="1 0 0" widthVec="0 1 0"/>
+/>
               </s3dx:if>
               <s3dx:if test="var(--R) &lt; 50">
                 <s3dx:box length="9" width="9" height="9"
-                          lengthVec="1 0 0" widthVec="0 1 0"/>
+/>
               </s3dx:if>
             </g>
           </defs>
@@ -320,7 +321,6 @@ mod tests {
             <g id="pillars">
               <s3dx:loop-range start="0" end="4" step="1">
                 <s3dx:box length="20" width="20" height="200"
-                          lengthVec="1 0 0" widthVec="0 1 0"
                           s3dx:transform="matrix(1 0 0 0 1 0 0 0 1 calc(var(--loop-value) * 50) 0 0)"/>
               </s3dx:loop-range>
             </g>
@@ -356,7 +356,7 @@ mod tests {
           <defs>
             <g id="used">
               <s3dx:box length="1" width="1" height="1"
-                        lengthVec="1 0 0" widthVec="0 1 0"/>
+/>
             </g>
             <g id="unused">
               <s3dx:sphere radius="2" center="0 0 0"/>
@@ -406,7 +406,7 @@ mod tests {
             <g id="main">
               <s3dx:if test="1 = 1" s3dx:transform="matrix(1 0 0 0 1 0 0 0 1 50 0 0)">
                 <s3dx:box length="10" width="10" height="10"
-                          lengthVec="1 0 0" widthVec="0 1 0"/>
+/>
               </s3dx:if>
             </g>
           </defs>
@@ -453,7 +453,7 @@ mod tests {
           <defs>
             <g id="main" s3dx:transform="matrix(1 0 0 0 1 0 0 0 1 25 0 0)">
               <s3dx:box length="10" width="10" height="10"
-                        lengthVec="1 0 0" widthVec="0 1 0"/>
+/>
             </g>
           </defs>
           <s3dx:model id="m" mode="solid" active="true">
@@ -490,7 +490,6 @@ mod tests {
           <defs>
             <g id="main">
               <s3dx:box length="20" width="20" height="20"
-                        lengthVec="1 0 0" widthVec="0 1 0"
                         s3dx:transform="translate(var(--x) 0 0) rotate(0 var(--yaw) 0) scale(1 1 1)"/>
             </g>
           </defs>
@@ -525,8 +524,7 @@ mod tests {
                 r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:s3dx="urn:s3dx:draft:0.2">
               <style>:root {{ --gap: 40; }}</style>
               <defs><g id="main">
-                <s3dx:box length="10" width="10" height="10" lengthVec="1 0 0" widthVec="0 1 0"
-                  s3dx:transform="{xf}"/>
+                <s3dx:box length="10" width="10" height="10"                  s3dx:transform="{xf}"/>
               </g></defs>
               <s3dx:model id="m" mode="solid" active="true"><s3dx:use href="#main"/></s3dx:model>
             </svg>"##,
@@ -580,7 +578,7 @@ mod tests {
             <g id="g1" transform="translate(100,0)"
                s3dx:transform="matrix(1 0 0 0 1 0 0 0 1 10 20 30)">
               <s3dx:box length="1" width="1" height="1"
-                        lengthVec="1 0 0" widthVec="0 1 0"/>
+/>
             </g>
           </defs>
           <s3dx:model id="m" mode="solid" active="true">
@@ -700,7 +698,7 @@ mod tests {
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="g">
-              <s3dx:extrude origin="0 0 0" normal="0 0 1" length="60">
+              <s3dx:extrude dir="0 0 1" length="60">
                 <s3dx:section>
                   <path d="M 0 100 L 100 100 L 100 0 L 0 0 Z"/>
                 </s3dx:section>
@@ -730,7 +728,6 @@ mod tests {
           <defs>
             <g id="g">
               <s3dx:box length="1" width="1" height="1"
-                        lengthVec="1 0 0" widthVec="0 1 0"
                         fill="0.5 0.5 0.5 1" material="url(#paint)"/>
             </g>
           </defs>
@@ -743,6 +740,9 @@ mod tests {
         assert_eq!(result.materials.len(), 1);
         assert_eq!(result.materials[0].id, "paint");
         assert_eq!(result.materials[0].color, [0.2, 0.4, 0.8, 1.0]);
+        assert_eq!(result.materials[0].transmission, 0.0);
+        assert_eq!(result.materials[0].ior, 1.5);
+        assert_eq!(result.materials[0].occlusion, 1.0);
         let prim = flatten(&result.instructions[0])
             .find(|i| matches!(i, GeometryInstruction::Primitive { .. }))
             .expect("primitive");
@@ -755,6 +755,87 @@ mod tests {
             }),
             Some("url(#paint)")
         );
+    }
+
+    #[test]
+    fn materials_pbr_and_textures_library() {
+        let svg = r##"
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
+          <s3dx:textures>
+            <s3dx:texture id="rust" fn="noise" scale="4" octaves="2" seed="1"/>
+            <s3dx:texture id="albedo" fn="image" href="assets/a.png"/>
+            <s3dx:texture id="bad" fn="image" href="data:image/png;base64,xx"/>
+            <s3dx:texture id="orphan" fn="constant" color="1 0 0 1"/>
+          </s3dx:textures>
+          <s3dx:materials>
+            <s3dx:material id="glass"
+                           color="1 1 1 1"
+                           metalness="0" roughness="0.05"
+                           transmission="1" ior="1.45" thickness="10"
+                           clearcoat="0.2" clearcoatRoughness="0.1"
+                           emissive="0.1 0.2 0.3" emissiveIntensity="2"
+                           roughnessMap="url(#rust)"
+                           colorMap="url(#albedo)"
+                           ormMap="url(#missing)"/>
+            <s3dx:material id="bad-map" roughnessMap="bare-name"/>
+          </s3dx:materials>
+          <defs>
+            <g id="g">
+              <s3dx:box length="1" width="1" height="1"
+                        material="url(#glass)"/>
+            </g>
+          </defs>
+          <s3dx:model id="m" mode="solid" active="true">
+            <s3dx:use href="#g"/>
+          </s3dx:model>
+        </svg>"##;
+        let result = parse_and_evaluate(svg).unwrap();
+        assert!(
+            result.warnings.iter().any(|w| w.contains("data:")),
+            "{:?}",
+            result.warnings
+        );
+        assert!(
+            result
+                .warnings
+                .iter()
+                .any(|w| w.contains("roughnessMap") && w.contains("bare-name")),
+            "{:?}",
+            result.warnings
+        );
+        assert!(
+            result
+                .warnings
+                .iter()
+                .any(|w| w.contains("ormMap") && w.contains("missing")),
+            "dangling ormMap should warn: {:?}",
+            result.warnings
+        );
+        assert_eq!(result.textures.len(), 4);
+        let rust = result.textures.iter().find(|t| t.id == "rust").unwrap();
+        assert_eq!(rust.fn_name, "noise");
+        assert!(rust.valid);
+        assert_eq!(rust.params.get("scale").map(String::as_str), Some("4"));
+        let albedo = result.textures.iter().find(|t| t.id == "albedo").unwrap();
+        assert_eq!(albedo.href.as_deref(), Some("assets/a.png"));
+        let bad = result.textures.iter().find(|t| t.id == "bad").unwrap();
+        assert!(!bad.valid);
+        assert!(bad.href.is_none());
+
+        let glass = result.materials.iter().find(|m| m.id == "glass").unwrap();
+        assert_eq!(glass.transmission, 1.0);
+        assert_eq!(glass.ior, 1.45);
+        assert_eq!(glass.thickness, 10.0);
+        assert_eq!(glass.clearcoat, 0.2);
+        assert_eq!(glass.emissive, [0.1, 0.2, 0.3]);
+        assert_eq!(glass.emissive_intensity, 2.0);
+        assert_eq!(glass.roughness_map.as_deref(), Some("rust"));
+        assert_eq!(glass.color_map.as_deref(), Some("albedo"));
+        assert_eq!(glass.orm_map.as_deref(), Some("missing"));
+
+        let bad_map = result.materials.iter().find(|m| m.id == "bad-map").unwrap();
+        assert!(bad_map.roughness_map.is_none());
     }
 
     #[test]
@@ -774,16 +855,14 @@ mod tests {
                 <metadata>
                   <acme:equipment tag="V-101"/>
                 </metadata>
-                <s3dx:cylinder diameter="1200"
-                               bottomCenterPt="0 0 0" topCenterPt="0 0 2000"/>
+                <s3dx:cylinder diameter="1200" height="2000"/>
               </g>
               <g id="nozzle-n1"
                  s3dx:transform="matrix(0 0 -1 0 1 0 1 0 0 600 0 1000)">
                 <metadata>
                   <acme:nozzle tag="N1" nominalSize="DN100"/>
                 </metadata>
-                <s3dx:cylinder diameter="100"
-                               bottomCenterPt="0 0 0" topCenterPt="0 0 200"/>
+                <s3dx:cylinder diameter="100" height="200"/>
               </g>
             </g>
           </defs>
@@ -850,21 +929,15 @@ mod tests {
     }
 
     #[test]
-    fn point_ref_live_binding_same_and_nested_group() {
-        use crate::instruction::{GeometryInstruction, PrimitiveKind};
-        use crate::params::types::Value;
+    fn point_primitive_skipped_ref_rejected() {
         let svg = r##"
         <svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs>
             <g id="main">
               <s3dx:point id="A" at="0 0 0"/>
-              <s3dx:point id="B" at="100 0 0"/>
-              <s3dx:line from="ref(#A)" to="ref(#B)"/>
-              <g s3dx:transform="translate(0 50 0)">
-                <s3dx:point id="C" at="10 0 0"/>
-                <s3dx:line from="ref(#A)" to="ref(#C)"/>
-              </g>
+              <s3dx:line from="0 0 0" to="100 0 0"/>
+              <s3dx:line from="ref(#A)" to="50 0 0"/>
             </g>
           </defs>
           <s3dx:model id="m" mode="solid" active="true">
@@ -873,35 +946,21 @@ mod tests {
         </svg>"##;
         let result = parse_and_evaluate(svg).unwrap();
         assert!(
-            result.warnings.iter().all(|w| !w.contains("ref(#")),
+            result
+                .warnings
+                .iter()
+                .any(|w| w.contains("s3dx:point is not supported")),
             "{:?}",
             result.warnings
         );
-        let prims: Vec<_> = result
-            .instructions
-            .iter()
-            .flat_map(flatten)
-            .filter_map(|i| match i {
-                GeometryInstruction::Primitive { kind, params, .. } => Some((kind, params)),
-                _ => None,
-            })
-            .collect();
         assert!(
-            prims.iter().any(|(k, _)| **k == PrimitiveKind::Point),
-            "expected point instructions"
+            result
+                .warnings
+                .iter()
+                .any(|w| w.contains("ref(#id) is not supported")),
+            "{:?}",
+            result.warnings
         );
-        let line0 = prims.iter().find(|(k, p)| {
-            **k == PrimitiveKind::Line
-                && matches!(p.get("from"), Some(Value::Vector(v)) if (v[0] - 0.0).abs() < 1e-9)
-                && matches!(p.get("to"), Some(Value::Vector(v)) if (v[0] - 100.0).abs() < 1e-9)
-        });
-        assert!(line0.is_some(), "same-group line A→B: {:?}", prims);
-        let nested = prims.iter().find(|(k, p)| {
-            **k == PrimitiveKind::Line
-                && matches!(p.get("to"), Some(Value::Vector(v)) if (v[0] - 10.0).abs() < 1e-6)
-                && matches!(p.get("from"), Some(Value::Vector(v)) if (v[1] + 50.0).abs() < 1e-6)
-        });
-        assert!(nested.is_some(), "nested-group line A→C: {:?}", prims);
     }
 
     #[test]

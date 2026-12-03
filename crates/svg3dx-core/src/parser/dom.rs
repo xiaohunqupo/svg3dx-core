@@ -2,7 +2,7 @@ use indexmap::IndexMap;
 
 /// Historical draft 0.1 URI (not evaluated by this crate; kept for diagnostics).
 pub const S3DX_NS_0_1: &str = "urn:s3dx:draft:0.1";
-/// Current draft namespace (point + ref(#id), animate, math expr, …).
+/// Current draft namespace (frame-first primitives, animate, math expr, …).
 pub const S3DX_NS_0_2: &str = "urn:s3dx:draft:0.2";
 /// Alias for the current draft URI.
 pub const S3DX_NS: &str = S3DX_NS_0_2;

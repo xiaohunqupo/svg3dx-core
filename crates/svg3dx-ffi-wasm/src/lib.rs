@@ -36,6 +36,7 @@ pub fn optimize_xml_js(
             "removedGroups": stats.removed_groups,
             "removedContainers": stats.removed_containers,
             "removedMaterials": stats.removed_materials,
+            "removedTextures": stats.removed_textures,
             "removedParams": stats.removed_params,
             "removedStyles": stats.removed_styles,
             "removedClassAttrs": stats.removed_class_attrs,
@@ -165,6 +166,12 @@ impl Svg3dxSession {
     pub fn progressive_materials(&self) -> Result<JsValue, JsValue> {
         let materials = self.inner.progressive_materials().unwrap_or(&[]);
         serde_wasm_bindgen::to_value(materials).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    #[wasm_bindgen(js_name = progressiveTextures)]
+    pub fn progressive_textures(&self) -> Result<JsValue, JsValue> {
+        let textures = self.inner.progressive_textures().unwrap_or(&[]);
+        serde_wasm_bindgen::to_value(textures).map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
     #[wasm_bindgen(js_name = progressiveWarnings)]

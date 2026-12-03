@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use svg3dx_core::{parse_and_evaluate, BoolOpKind, GeometryInstruction, PrimitiveKind};
+use svg3dx_core::{
+    open_svg3dxz, parse_and_evaluate, BoolOpKind, GeometryInstruction, PrimitiveKind,
+};
 
 fn flatten<'a>(
     inst: &'a GeometryInstruction,
@@ -186,6 +188,95 @@ fn evaluate_draft_0_2_ported_samples() {
     if ran == 0 {
         eprintln!("skip: no draft-0.2 samples found (set SVG3DX_ROOT)");
     }
+}
+
+#[test]
+fn evaluate_draft_0_2_materials_and_textures() {
+    let cases: &[(&str, usize, usize)] = &[
+        ("draft-0.2-materials.svg3dx", 0, 0),
+        ("draft-0.2-materials-custom.svg3dx", 5, 0),
+        ("draft-0.2-materials-pbr.svg3dx", 3, 0),
+        ("draft-0.2-function-textures.svg3dx", 3, 3),
+        ("draft-0.2-texture-channels.svg3dx", 5, 6),
+    ];
+    let mut ran = 0;
+    for (name, material_count, texture_count) in cases {
+        let Some(text) = load_sample(name) else {
+            continue;
+        };
+        ran += 1;
+        let result = parse_and_evaluate(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(
+            result.warnings.is_empty(),
+            "{name} warnings: {:?}",
+            result.warnings
+        );
+        assert_eq!(
+            result.materials.len(),
+            *material_count,
+            "{name}: materials"
+        );
+        assert_eq!(
+            result.textures.len(),
+            *texture_count,
+            "{name}: textures"
+        );
+        if *texture_count > 0 {
+            assert!(
+                result.textures.iter().all(|t| t.valid),
+                "{name}: expected all textures valid"
+            );
+        }
+        assert!(
+            !result.instructions.is_empty(),
+            "{name}: expected geometry"
+        );
+    }
+    if ran == 0 {
+        eprintln!("skip: no materials/texture samples found (set SVG3DX_ROOT)");
+    }
+}
+
+#[test]
+fn evaluate_draft_0_2_materials_maps_package() {
+    let path = svg3dx_root().join("samples/draft-0.2/draft-0.2-materials-maps.svg3dxz");
+    if !path.is_file() {
+        eprintln!("skip: sample not found at {}", path.display());
+        return;
+    }
+    let bytes = std::fs::read(&path).expect("read materials-maps package");
+    let package = open_svg3dxz(&bytes).expect("open materials-maps");
+    assert!(
+        package.assets.contains_key("assets/tank-albedo.png"),
+        "missing albedo asset"
+    );
+    assert!(
+        package.assets.contains_key("assets/tank-orm.png"),
+        "missing orm asset"
+    );
+    assert!(
+        !package.main_xml.contains("lengthVec"),
+        "0.1-era lengthVec must not appear in 0.2 maps sample"
+    );
+    assert!(
+        !package.main_xml.contains("widthVec"),
+        "0.1-era widthVec must not appear in 0.2 maps sample"
+    );
+
+    let result = parse_and_evaluate(&package.main_xml).expect("evaluate maps main");
+    assert!(
+        result.warnings.is_empty(),
+        "materials-maps warnings: {:?}",
+        result.warnings
+    );
+    assert_eq!(result.materials.len(), 1);
+    assert_eq!(result.textures.len(), 2);
+    let mat = &result.materials[0];
+    assert_eq!(mat.id, "tank-paint");
+    assert_eq!(mat.color_map.as_deref(), Some("albedo-tex"));
+    assert_eq!(mat.orm_map.as_deref(), Some("orm-tex"));
+    assert!(result.textures.iter().all(|t| t.valid && t.fn_name == "image"));
+    assert!(!result.instructions.is_empty());
 }
 
 #[test]

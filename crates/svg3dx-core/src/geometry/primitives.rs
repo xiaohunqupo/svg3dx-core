@@ -1,10 +1,70 @@
 use indexmap::IndexMap;
 
 use crate::instruction::PrimitiveKind;
+use crate::parser::dom::{S3DX_NS_0_1, S3DX_NS_0_2};
 use crate::params::types::Value;
 
 /// Known attribute names for each primitive (spec §3.2 — lowerCamelCase, case-sensitive).
+pub fn known_attrs_for_draft(draft_ns: &str, kind: PrimitiveKind) -> &'static [&'static str] {
+    if draft_ns == S3DX_NS_0_1 {
+        known_attrs_0_1(kind)
+    } else {
+        known_attrs_0_2(kind)
+    }
+}
+
+/// Default known attrs for the current draft (0.2).
 pub fn known_attrs(kind: PrimitiveKind) -> &'static [&'static str] {
+    known_attrs_for_draft(S3DX_NS_0_2, kind)
+}
+
+fn known_attrs_0_2(kind: PrimitiveKind) -> &'static [&'static str] {
+    match kind {
+        PrimitiveKind::Box => &["length", "width", "height"],
+        PrimitiveKind::Cylinder => &["diameter", "height"],
+        PrimitiveKind::Sphere => &["radius"],
+        PrimitiveKind::Torus => &["diameter1", "diameter2", "angle"],
+        PrimitiveKind::Cone => &["bottomDiameter", "topDiameter", "height"],
+        PrimitiveKind::Wedge => &["length", "width", "height", "topLength"],
+        PrimitiveKind::Pyramid => &["length", "width", "height", "topLength", "topWidth"],
+        PrimitiveKind::Prism => &["points", "height"],
+        PrimitiveKind::SectorCylinder => &["diameter", "height", "angle"],
+        PrimitiveKind::Line => &["from", "to"],
+        PrimitiveKind::Arc => &["form", "radius", "startAngle", "angle", "from", "to"],
+        PrimitiveKind::Path => &["form", "points", "segments"],
+        PrimitiveKind::Extrude => &["dir", "length", "section"],
+        PrimitiveKind::Revolve => &["angle", "solid", "section"],
+        PrimitiveKind::Loft => &["solid", "blend", "sections"],
+        PrimitiveKind::Sweep => &[
+            "orient",
+            "refDir",
+            "solid",
+            "outerCorner",
+            "innerCorner",
+            "outerCornerRadius",
+            "innerCornerRadius",
+            "miterLimit",
+            "section",
+            "path",
+        ],
+        PrimitiveKind::Pipe => &[
+            "form",
+            "radius",
+            "innerRadius",
+            "outerCorner",
+            "innerCorner",
+            "outerCornerRadius",
+            "innerCornerRadius",
+            "miterLimit",
+            "path",
+        ],
+        PrimitiveKind::Gltf => &["href"],
+        PrimitiveKind::Other => &[],
+    }
+}
+
+/// Draft 0.1 geometry attribute names (positioning-point era).
+fn known_attrs_0_1(kind: PrimitiveKind) -> &'static [&'static str] {
     match kind {
         PrimitiveKind::Box => &["length", "width", "height", "lengthVec", "widthVec"],
         PrimitiveKind::Cylinder => &["diameter", "bottomCenterPt", "topCenterPt"],
@@ -41,7 +101,6 @@ pub fn known_attrs(kind: PrimitiveKind) -> &'static [&'static str] {
         ],
         PrimitiveKind::Prism => &["points", "height", "normal"],
         PrimitiveKind::SectorCylinder => &["diameter", "bottomCenterPt", "topCenterPt", "angle"],
-        PrimitiveKind::Point => &["at"],
         PrimitiveKind::Line => &["from", "to"],
         PrimitiveKind::Arc => &[
             "form",
@@ -56,11 +115,8 @@ pub fn known_attrs(kind: PrimitiveKind) -> &'static [&'static str] {
         ],
         PrimitiveKind::Path => &["form", "points", "segments"],
         PrimitiveKind::Extrude => &["origin", "xDir", "normal", "dir", "length", "section"],
-        // Axis = body +Z; section pose/transform on child <s3dx:section>.
         PrimitiveKind::Revolve => &["angle", "solid", "section"],
         PrimitiveKind::Loft => &["solid", "blend", "sections"],
-        // Trajectory is a child `<s3dx:path>` folded into the `path` param
-        // (no markup attribute / `form="inline"` — unlike `pipe`).
         PrimitiveKind::Sweep => &[
             "orient",
             "refDir",
@@ -84,7 +140,6 @@ pub fn known_attrs(kind: PrimitiveKind) -> &'static [&'static str] {
             "miterLimit",
             "path",
         ],
-        // `href` is otherwise a meta attr (s3dx:use); listed here so filter_params keeps it.
         PrimitiveKind::Gltf => &["href"],
         PrimitiveKind::Other => &[],
     }
@@ -108,6 +163,7 @@ pub fn is_meta_attr(name: &str) -> bool {
 }
 
 pub fn filter_params(
+    draft_ns: &str,
     kind: PrimitiveKind,
     attrs: IndexMap<String, Value>,
     warnings: &mut Vec<String>,
@@ -115,7 +171,7 @@ pub fn filter_params(
     if kind == PrimitiveKind::Other {
         return attrs;
     }
-    let known = known_attrs(kind);
+    let known = known_attrs_for_draft(draft_ns, kind);
     let mut out = IndexMap::new();
     for (k, v) in attrs {
         let listed = known.iter().any(|n| *n == k);

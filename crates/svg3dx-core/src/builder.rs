@@ -196,21 +196,10 @@ impl Element {
             .with_attr("height", height)
     }
 
-    pub fn point(id: impl Into<String>, at: impl Into<String>) -> Self {
-        Self::s3dx("point")
-            .with_attr("id", id)
-            .with_attr("at", at)
-    }
-
-    pub fn cylinder(
-        diameter: impl Into<String>,
-        bottom: impl Into<String>,
-        top: impl Into<String>,
-    ) -> Self {
+    pub fn cylinder(diameter: impl Into<String>, height: impl Into<String>) -> Self {
         Self::s3dx("cylinder")
             .with_attr("diameter", diameter)
-            .with_attr("bottomCenterPt", bottom)
-            .with_attr("topCenterPt", top)
+            .with_attr("height", height)
     }
 }
 
@@ -226,9 +215,7 @@ mod tests {
             .root_param("H", "100")
             .defs_group(
                 "main",
-                vec![Element::box_prim("10", "20", "var(--H)")
-                    .with_attr("lengthVec", "1 0 0")
-                    .with_attr("widthVec", "0 1 0")],
+                vec![Element::box_prim("10", "20", "var(--H)")],
             )
             .model("solid-view", "main", true)
             .build();

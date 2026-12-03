@@ -768,7 +768,7 @@ mod tests {
         let svg = br##"<svg xmlns="http://www.w3.org/2000/svg"
              xmlns:s3dx="urn:s3dx:draft:0.2">
           <defs><g id="g1"><s3dx:box length="1" width="1" height="1"
-                    lengthVec="1 0 0" widthVec="0 1 0"/></g></defs>
+/></g></defs>
           <s3dx:model id="solid-view" mode="solid" active="true">
             <s3dx:use href="#g1"/>
           </s3dx:model>
@@ -802,7 +802,7 @@ mod tests {
           <style>.t { --D: 100; }</style>
           <defs>
             <g id="g" class="t">
-              <s3dx:cylinder diameter="var(--D)" bottomCenterPt="0 0 0" topCenterPt="0 0 100"/>
+              <s3dx:cylinder diameter="var(--D)" height="100"/>
             </g>
           </defs>
           <s3dx:model id="m" mode="solid" active="true"><s3dx:use href="#g"/></s3dx:model>
