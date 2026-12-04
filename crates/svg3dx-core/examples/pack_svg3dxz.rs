@@ -4,7 +4,7 @@
 //!   cargo run -p svg3dx-core --example pack_svg3dxz -- \
 //!     --main path/to/doc.svg3dx --out path/to/out.svg3dxz [--asset rel=path ...]
 //!
-//! Or pack the two official glTF samples (paths relative to a draft samples dir):
+//! Or pack official glTF / materials-maps samples (paths relative to a draft samples dir):
 //!   cargo run -p svg3dx-core --example pack_svg3dxz -- --samples-dir ../../svg3dx/samples
 
 use std::env;
@@ -88,6 +88,7 @@ fn pack_official_samples(samples: &Path) {
             .unwrap_or("draft-0.2");
         let gltf = format!("{prefix}-gltf.svg3dx");
         let gltf_if = format!("{prefix}-gltf-if.svg3dx");
+        let maps = format!("{prefix}-materials-maps.svg3dx");
         if dir.join(&gltf).is_file() {
             pack_one(
                 &dir,
@@ -102,6 +103,18 @@ fn pack_official_samples(samples: &Path) {
                 &gltf_if,
                 &format!("{prefix}-gltf-if.svg3dxz"),
                 &["assets/bunny.glb", "assets/bunny-lod0.glb"],
+            );
+        }
+        if dir.join(&maps).is_file() {
+            pack_one(
+                &dir,
+                &maps,
+                &format!("{prefix}-materials-maps.svg3dxz"),
+                &[
+                    "assets/metal-plates-color.jpg",
+                    "assets/metal-plates-normal.jpg",
+                    "assets/metal-plates-orm.jpg",
+                ],
             );
         }
     }

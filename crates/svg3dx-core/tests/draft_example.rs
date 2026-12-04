@@ -198,6 +198,7 @@ fn evaluate_draft_0_2_materials_and_textures() {
         ("draft-0.2-materials-pbr.svg3dx", 3, 0),
         ("draft-0.2-function-textures.svg3dx", 3, 3),
         ("draft-0.2-texture-channels.svg3dx", 5, 6),
+        ("draft-0.2-materials-maps.svg3dx", 1, 3),
     ];
     let mut ran = 0;
     for (name, material_count, texture_count) in cases {
@@ -238,6 +239,28 @@ fn evaluate_draft_0_2_materials_and_textures() {
 }
 
 #[test]
+fn evaluate_draft_0_2_materials_maps() {
+    let Some(text) = load_sample("draft-0.2-materials-maps.svg3dx") else {
+        return;
+    };
+    let result = parse_and_evaluate(&text).expect("evaluate materials-maps");
+    assert!(
+        result.warnings.is_empty(),
+        "materials-maps warnings: {:?}",
+        result.warnings
+    );
+    assert_eq!(result.materials.len(), 1);
+    assert_eq!(result.textures.len(), 3);
+    let mat = &result.materials[0];
+    assert_eq!(mat.id, "plate-metal");
+    assert_eq!(mat.color_map.as_deref(), Some("albedo-tex"));
+    assert_eq!(mat.normal_map.as_deref(), Some("normal-tex"));
+    assert_eq!(mat.orm_map.as_deref(), Some("orm-tex"));
+    assert!(result.textures.iter().all(|t| t.valid && t.fn_name == "image"));
+    assert!(!result.instructions.is_empty());
+}
+
+#[test]
 fn evaluate_draft_0_2_materials_maps_package() {
     let path = svg3dx_root().join("samples/draft-0.2/draft-0.2-materials-maps.svg3dxz");
     if !path.is_file() {
@@ -247,11 +270,15 @@ fn evaluate_draft_0_2_materials_maps_package() {
     let bytes = std::fs::read(&path).expect("read materials-maps package");
     let package = open_svg3dxz(&bytes).expect("open materials-maps");
     assert!(
-        package.assets.contains_key("assets/tank-albedo.png"),
-        "missing albedo asset"
+        package.assets.contains_key("assets/metal-plates-color.jpg"),
+        "missing color asset"
     );
     assert!(
-        package.assets.contains_key("assets/tank-orm.png"),
+        package.assets.contains_key("assets/metal-plates-normal.jpg"),
+        "missing normal asset"
+    );
+    assert!(
+        package.assets.contains_key("assets/metal-plates-orm.jpg"),
         "missing orm asset"
     );
     assert!(
@@ -270,10 +297,11 @@ fn evaluate_draft_0_2_materials_maps_package() {
         result.warnings
     );
     assert_eq!(result.materials.len(), 1);
-    assert_eq!(result.textures.len(), 2);
+    assert_eq!(result.textures.len(), 3);
     let mat = &result.materials[0];
-    assert_eq!(mat.id, "tank-paint");
+    assert_eq!(mat.id, "plate-metal");
     assert_eq!(mat.color_map.as_deref(), Some("albedo-tex"));
+    assert_eq!(mat.normal_map.as_deref(), Some("normal-tex"));
     assert_eq!(mat.orm_map.as_deref(), Some("orm-tex"));
     assert!(result.textures.iter().all(|t| t.valid && t.fn_name == "image"));
     assert!(!result.instructions.is_empty());
