@@ -23,6 +23,9 @@ pub struct AnimationTiming {
     pub begin: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calc_mode: Option<String>,
+    /// Ease direction: `in` / `out` / `inOut`. Omitted ⇒ `in`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ease: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -131,6 +134,15 @@ fn parse_timing(el: &Element, warnings: &mut Vec<String>) -> Option<AnimationTim
             ));
         }
     }
+    let ease = el.attr("ease").map(|s| s.to_string());
+    if let Some(ref e) = ease {
+        if !is_ease(e) {
+            warnings.push(format!(
+                "s3dx:{}: ease '{e}' unsupported — using in",
+                el.name
+            ));
+        }
+    }
     let fill = el.attr("fill").map(|s| s.to_string());
     if let Some(ref f) = fill {
         if f != "freeze" && f != "remove" {
@@ -157,6 +169,7 @@ fn parse_timing(el: &Element, warnings: &mut Vec<String>) -> Option<AnimationTim
         fill,
         begin,
         calc_mode,
+        ease,
     })
 }
 
@@ -364,7 +377,7 @@ pub fn animation_progress(timing: &AnimationTiming, time_secs: f64) -> Option<f6
 fn calc_mode_weight(mode: &str, t: f64) -> f64 {
     let x = t.clamp(0.0, 1.0);
     match mode {
-        "sine" => (std::f64::consts::PI * x / 2.0).sin(),
+        "sine" => 1.0 - (std::f64::consts::PI * x / 2.0).cos(),
         "cosine" => 0.5 - 0.5 * (std::f64::consts::PI * x).cos(),
         "tan" => (std::f64::consts::PI * x / 4.0).tan(),
         "cotan" => 1.0 - (std::f64::consts::PI * (1.0 - x) / 4.0).tan(),
@@ -376,10 +389,31 @@ fn is_calc_mode(mode: &str) -> bool {
     matches!(mode, "linear" | "sine" | "cosine" | "tan" | "cotan")
 }
 
+fn is_ease(ease: &str) -> bool {
+    matches!(ease, "in" | "out" | "inOut")
+}
+
+/// Apply Ease In / Out / InOut around an approach-law \(f\) (default `in` = \(f\) as authored).
+fn apply_ease(ease: &str, f: impl Fn(f64) -> f64, t: f64) -> f64 {
+    let x = t.clamp(0.0, 1.0);
+    match ease {
+        "out" => 1.0 - f(1.0 - x),
+        "inOut" => {
+            if x < 0.5 {
+                f(2.0 * x) / 2.0
+            } else {
+                1.0 - f(2.0 * (1.0 - x)) / 2.0
+            }
+        }
+        _ => f(x), // in + unknown
+    }
+}
+
 fn eased_progress(timing: &AnimationTiming, time_secs: f64) -> Option<f64> {
     let t = animation_progress(timing, time_secs)?;
     let mode = timing.calc_mode.as_deref().unwrap_or("linear");
-    Some(calc_mode_weight(mode, t))
+    let ease = timing.ease.as_deref().unwrap_or("in");
+    Some(apply_ease(ease, |x| calc_mode_weight(mode, x), t))
 }
 
 /// Sample a scalar `from`→`to` at document time. `None` = remove override.
@@ -472,6 +506,7 @@ mod tests {
             fill: None,
             begin: None,
             calc_mode: None,
+            ease: None,
         };
         let p = animation_progress(&timing, 1.0).unwrap();
         assert!((p - 0.5).abs() < 1e-9);
