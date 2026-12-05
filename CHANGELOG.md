@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-05
+
+### Added
+
+- Animation timing `ease` (`in` / `out` / `inOut`, default `in`) applied around `calcMode` approach laws
+
+### Changed
+
+- `calcMode="sine"` weight is now \(1-\cos(\pi t/2)\) (true ease-in from a flat start)
+
 ## [0.2.4] - 2026-12-03
 
 ### Added
@@ -62,6 +72,7 @@ Aligned with svg3dx draft 0.2. Draft 0.1 was never released; a 0.1 document is s
 
 - `<s3dx:exp>` parameter overrides. Expressions are written on primitive attributes (`var(--*)`, `calc(...)`). A leftover `<s3dx:exp>` node is ignored like any other unrecognized node.
 
+[0.2.5]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.1...v0.2.2
