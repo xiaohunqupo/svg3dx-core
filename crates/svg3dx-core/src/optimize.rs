@@ -686,6 +686,7 @@ fn normalize_sweep_child_paths(el: &mut Element, stats: &mut OptimizeStats) {
 fn normalize_explicit_forms(el: &mut Element, stats: &mut OptimizeStats) {
     if el.ns == Namespace::S3dx {
         match el.name.as_str() {
+            "line" => strip_inactive_line(el, stats),
             "arc" => strip_inactive_arc(el, stats),
             "path" => strip_inactive_path(el, stats),
             "pipe" => strip_inactive_pipe(el, stats),
@@ -697,13 +698,32 @@ fn normalize_explicit_forms(el: &mut Element, stats: &mut OptimizeStats) {
     }
 }
 
+fn strip_inactive_line(el: &mut Element, stats: &mut OptimizeStats) {
+    let Some(form) = el.attr("form").map(|s| s.trim().to_string()) else {
+        return;
+    };
+    let inactive: &[&str] = match form.as_str() {
+        "length" => &["from", "to"],
+        "ends" => &["length"],
+        _ => return,
+    };
+    for name in inactive {
+        if el.attrs.shift_remove(*name).is_some() {
+            stats.removed_form_attrs += 1;
+        }
+    }
+}
+
 fn strip_inactive_arc(el: &mut Element, stats: &mut OptimizeStats) {
     let Some(form) = el.attr("form").map(|s| s.trim().to_string()) else {
         return;
     };
     let inactive: &[&str] = match form.as_str() {
-        "angles" => &["from", "to"],
-        "ends" => &["startAngle", "angle"],
+        "angles" => &["center", "from", "mid", "to", "major"],
+        // ends: radius/mid unused; major selects major vs minor arc.
+        "ends" => &["radius", "startAngle", "angle", "mid"],
+        // three: circumcircle from from/mid/to.
+        "three" => &["radius", "startAngle", "angle", "center", "major"],
         _ => return,
     };
     for name in inactive {
@@ -780,15 +800,27 @@ mod tests {
             <g id="g">
               <s3dx:arc form="angles" center="0 0 0" normal="0 0 1" radius="100"
                         startAngle="0" angle="90" from="1 0 0" to="0 1 0"/>
+              <s3dx:arc form="ends" center="0 0 0" radius="100" startAngle="0"
+                        angle="90" from="100 0 0" to="0 100 0"/>
+              <s3dx:line form="length" length="100" from="0 0 0" to="50 0 0"/>
             </g>
           </defs>
           <s3dx:model id="m" mode="solid" active="true"><s3dx:use href="#g"/></s3dx:model>
         </svg>"##;
         let (xml, stats) = optimize_xml(src).unwrap();
-        assert!(stats.removed_form_attrs >= 2);
-        assert!(!xml.contains("from="));
-        assert!(!xml.contains("to="));
+        assert!(stats.removed_form_attrs >= 8);
+        assert!(!xml.contains("from=\"1 0 0\""));
+        assert!(xml.contains("from=\"100 0 0\""));
         assert!(xml.contains("startAngle"));
+        assert!(xml.contains("length=\"100\""));
+        // ends must not keep radius / startAngle / angle
+        let ends = xml
+            .split("<s3dx:arc")
+            .find(|s| s.contains("form=\"ends\""))
+            .unwrap_or("");
+        assert!(!ends.contains("radius="));
+        assert!(!ends.contains("startAngle"));
+        assert!(!ends.contains("angle="));
     }
 
     #[test]
