@@ -6,6 +6,11 @@
 
 [中文](README.zh-CN.md) | English
 
+[![crates.io](https://img.shields.io/crates/v/svg3dx-core.svg)](https://crates.io/crates/svg3dx-core)
+[![docs.rs](https://docs.rs/svg3dx-core/badge.svg)](https://docs.rs/svg3dx-core)
+[![CI](https://github.com/xiaohunqupo/svg3dx-core/actions/workflows/ci.yml/badge.svg)](https://github.com/xiaohunqupo/svg3dx-core/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20MulanPSL--2.0-blue.svg)](LICENSE-MIT)
+
 Official **engine library** for svg3dx: parse and evaluate in Rust, then expose WASM / C ABI to viewer components, editors, and desktop hosts.
 
 ## Related libraries
@@ -16,6 +21,7 @@ Official **engine library** for svg3dx: parse and evaluate in Rust, then expose 
 | **svg3dx-core** (this repo) | Parse / evaluate + WASM + C ABI |
 | [svg3dx-viewer](https://github.com/xiaohunqupo/svg3dx-viewer) | Embeddable **viewer component** |
 | [svg3dx-studio](https://github.com/xiaohunqupo/svg3dx-studio) | **svg3dx editor** |
+| [svg3dx-preview](https://github.com/xiaohunqupo/svg3dx-preview) | Headless **PNG preview** + CLI + WASM / C ABI |
 
 ## Architecture
 

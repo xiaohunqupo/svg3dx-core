@@ -6,6 +6,11 @@
 
 [English](README.md) | 中文
 
+[![crates.io](https://img.shields.io/crates/v/svg3dx-core.svg)](https://crates.io/crates/svg3dx-core)
+[![docs.rs](https://docs.rs/svg3dx-core/badge.svg)](https://docs.rs/svg3dx-core)
+[![CI](https://github.com/xiaohunqupo/svg3dx-core/actions/workflows/ci.yml/badge.svg)](https://github.com/xiaohunqupo/svg3dx-core/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20MulanPSL--2.0-blue.svg)](LICENSE-MIT)
+
 svg3dx 官方**引擎库**：在 Rust 中解析与求值，经 WASM / C ABI 供给查看器组件、编辑器与桌面宿主。
 
 ## 关联库
@@ -16,6 +21,7 @@ svg3dx 官方**引擎库**：在 Rust 中解析与求值，经 WASM / C ABI 供�
 | **svg3dx-core**（本仓） | 解析求值 + WASM + C ABI |
 | [svg3dx-viewer](https://github.com/xiaohunqupo/svg3dx-viewer) | 可嵌入的**查看器组件** |
 | [svg3dx-studio](https://github.com/xiaohunqupo/svg3dx-studio) | **svg3dx 编辑器** |
+| [svg3dx-preview](https://github.com/xiaohunqupo/svg3dx-preview) | 无头 **PNG 预览** + CLI + WASM / C ABI |
 
 ## 架构
 

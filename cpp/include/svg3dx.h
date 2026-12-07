@@ -52,7 +52,9 @@ Svg3dxResult *svg3dx_session_reload(Svg3dxSession *session, const uint8_t *input
 Svg3dxResult *svg3dx_session_evaluate(Svg3dxSession *session);
 
 // Resolve an attribute expression in the session document-root param scope.
-// Returns JSON `{ "ok": true, "value": ... }` or `{ "ok": false, "warning": "..." }`.
+//
+// `raw` is a NUL-terminated UTF-8 C string. Returns JSON
+// `{ "ok": true, "value": ... }` or `{ "ok": false, "warning": "..." }`.
 Svg3dxResult *svg3dx_session_resolve_attr(const Svg3dxSession *session, const char *raw);
 
 // Current session revision (increments on successful re-evaluate).
