@@ -52,11 +52,34 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Checkout svg3dx-core
+      - name: Checkout svg3dx-core (tagged sources)
         uses: actions/checkout@v4
         with:
           ref: ${{ steps.meta.outputs.tag }}
           path: svg3dx-core
+
+      - name: Overlay packaging scripts from workflow ref
+        # Tag may predate these scripts (backfill via workflow_dispatch).
+        uses: actions/checkout@v4
+        with:
+          path: _workflow_scripts
+          sparse-checkout: |
+            scripts/package-native-release.sh
+            scripts/package-native-release.ps1
+            scripts/changelog-section.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Install packaging scripts
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          mkdir -p svg3dx-core/scripts
+          cp _workflow_scripts/scripts/package-native-release.sh \
+             _workflow_scripts/scripts/package-native-release.ps1 \
+             _workflow_scripts/scripts/changelog-section.sh \
+             svg3dx-core/scripts/
+          chmod +x svg3dx-core/scripts/package-native-release.sh \
+                   svg3dx-core/scripts/changelog-section.sh
 
       - name: Checkout svg3dx (samples)
         uses: actions/checkout@v4
@@ -141,7 +164,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/svg3dx-core/target
         shell: pwsh
         run: |
-          .\scripts\package-native-release.ps1 -Version "${{ steps.meta.outputs.version }}" -OutDir dist
+          & ".\scripts\package-native-release.ps1" -Version "${{ steps.meta.outputs.version }}" -OutDir dist
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4
@@ -172,6 +195,14 @@ jobs:
           ref: ${{ steps.meta.outputs.tag }}
           path: svg3dx-core
 
+      - name: Overlay changelog script from workflow ref
+        uses: actions/checkout@v4
+        with:
+          path: _workflow_scripts
+          sparse-checkout: |
+            scripts/changelog-section.sh
+          sparse-checkout-cone-mode: false
+
       - name: Download native zips
         uses: actions/download-artifact@v4
         with:
@@ -181,10 +212,14 @@ jobs:
 
       - name: Build release notes
         id: notes
-        working-directory: svg3dx-core
         shell: bash
         run: |
-          NOTES="$(bash ./scripts/changelog-section.sh "${{ steps.meta.outputs.version }}")"
+          chmod +x _workflow_scripts/scripts/changelog-section.sh
+          NOTES="$(
+            bash _workflow_scripts/scripts/changelog-section.sh \
+              "${{ steps.meta.outputs.version }}" \
+              svg3dx-core/CHANGELOG.md || true
+          )"
           if [[ -z "$NOTES" ]]; then
             NOTES="svg3dx-core ${{ steps.meta.outputs.tag }} native C ABI binaries (Windows / Linux x64)."
           fi
