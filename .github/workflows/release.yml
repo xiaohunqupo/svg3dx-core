@@ -1,0 +1,209 @@
+# Native C ABI binaries → GitHub Release assets (Windows + Linux x64).
+# Trigger: push tag v*  or  workflow_dispatch with tag input.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build/publish (e.g. v0.2.6)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: core-release-${{ github.workflow }}-${{ github.ref }}-${{ inputs.tag || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x64
+          - os: windows-latest
+            platform: windows-x64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: svg3dx-core
+
+    steps:
+      - name: Resolve tag / version
+        id: meta
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout svg3dx-core
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+          path: svg3dx-core
+
+      - name: Checkout svg3dx (samples)
+        uses: actions/checkout@v4
+        with:
+          repository: xiaohunqupo/svg3dx
+          path: svg3dx
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            svg3dx-core/target/
+          key: ${{ runner.os }}-cargo-core-release-${{ hashFiles('svg3dx-core/Cargo.toml', 'svg3dx-core/crates/**/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-core-release-
+
+      - name: Install cbindgen
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: command -v cbindgen >/dev/null 2>&1 || cargo install cbindgen --locked
+
+      - name: cargo build C ABI
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/svg3dx-core/target
+        run: cargo build -p svg3dx-ffi-c --release
+
+      - name: Ensure C header
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/svg3dx-core/target
+        run: bash ./scripts/generate-c-header.sh
+
+      - name: Configure + build dump_json
+        run: |
+          cmake -S cpp -B cpp/build
+          cmake --build cpp/build --config Release
+
+      - name: Smoke dump_json (Linux)
+        if: runner.os == 'Linux'
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/svg3dx-core/target
+          SVG3DX_ROOT: ${{ github.workspace }}/svg3dx
+        run: |
+          DLL="$CARGO_TARGET_DIR/release/libsvg3dx_core.so"
+          SAMPLE="$SVG3DX_ROOT/samples/draft-0.2/draft-0.2-example.svg3dx"
+          ./cpp/build/dump_json "$SAMPLE" --dll "$DLL" | head -c 200
+          echo
+
+      - name: Smoke dump_json (Windows)
+        if: runner.os == 'Windows'
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/svg3dx-core/target
+          SVG3DX_ROOT: ${{ github.workspace }}/svg3dx
+        shell: pwsh
+        run: |
+          $dll = Join-Path $env:CARGO_TARGET_DIR "release\svg3dx_core.dll"
+          $sample = Join-Path $env:SVG3DX_ROOT "samples\draft-0.2\draft-0.2-example.svg3dx"
+          $exe = @(
+            "cpp\build\Release\dump_json.exe",
+            "cpp\build\dump_json.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          & $exe $sample --dll $dll | Select-Object -First 5
+
+      - name: Package zip (Linux)
+        if: runner.os == 'Linux'
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/svg3dx-core/target
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zip
+          bash ./scripts/package-native-release.sh "${{ steps.meta.outputs.version }}" dist
+
+      - name: Package zip (Windows)
+        if: runner.os == 'Windows'
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/svg3dx-core/target
+        shell: pwsh
+        run: |
+          .\scripts\package-native-release.ps1 -Version "${{ steps.meta.outputs.version }}" -OutDir dist
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.platform }}
+          path: svg3dx-core/dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve tag / version
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout svg3dx-core (changelog)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+          path: svg3dx-core
+
+      - name: Download native zips
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: native-*
+          merge-multiple: true
+
+      - name: Build release notes
+        id: notes
+        working-directory: svg3dx-core
+        shell: bash
+        run: |
+          NOTES="$(bash ./scripts/changelog-section.sh "${{ steps.meta.outputs.version }}")"
+          if [[ -z "$NOTES" ]]; then
+            NOTES="svg3dx-core ${{ steps.meta.outputs.tag }} native C ABI binaries (Windows / Linux x64)."
+          fi
+          {
+            echo "body<<EOF"
+            echo "$NOTES"
+            echo ""
+            echo "### Native downloads"
+            echo "- \`svg3dx-core-v${{ steps.meta.outputs.version }}-windows-x64.zip\` — DLL + import lib + \`dump_json.exe\` + header"
+            echo "- \`svg3dx-core-v${{ steps.meta.outputs.version }}-linux-x64.zip\` — \`.so\` + \`dump_json\` + header"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.tag }}
+          body: ${{ steps.notes.outputs.body }}
+          files: artifacts/*.zip
+          fail_on_unmatched_files: true
+          generate_release_notes: false

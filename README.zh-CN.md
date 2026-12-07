@@ -89,6 +89,17 @@ GitHub Actions（`.github/workflows/ci.yml`）在 `main` / PR 上：
 5. `wasm-pack` → `pkg/`
 6. 上传 `pkg/`、`svg3dx.h`、`.so`、`dump_json`
 
+## Releases（原生二进制）
+
+推送 `v*` 标签会跑 [`.github/workflows/release.yml`](.github/workflows/release.yml)，在 **GitHub Actions** 的 Windows / Linux runner 上编译（不是本机），并把 zip 挂到 [GitHub Release](https://github.com/xiaohunqupo/svg3dx-core/releases)：
+
+| 附件 | 内容 |
+|------|------|
+| `svg3dx-core-v*-windows-x64.zip` | `svg3dx_core.dll` + import lib + `dump_json.exe` + `svg3dx.h` |
+| `svg3dx-core-v*-linux-x64.zip` | `libsvg3dx_core.so` + `dump_json` + `svg3dx.h` |
+
+发版顺序：打 tag → 等 Release 附件 → `cargo publish -p svg3dx-core` → `wasm-pack` + `npm publish`（pkg）。补发可用 Actions **workflow_dispatch** 填 tag。
+
 ## 多仓关系
 
 详见 [docs/REPOS.md](docs/REPOS.md)。

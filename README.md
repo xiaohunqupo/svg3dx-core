@@ -89,6 +89,17 @@ GitHub Actions (`.github/workflows/ci.yml`) on `main` / PR:
 5. `wasm-pack` → `pkg/`
 6. Upload `pkg/`, `svg3dx.h`, `.so`, `dump_json`
 
+## Releases (native binaries)
+
+Pushing a `v*` tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml) on **GitHub Actions** (Windows + Linux runners — not your laptop) and attaches zips to the [GitHub Release](https://github.com/xiaohunqupo/svg3dx-core/releases):
+
+| Asset | Contents |
+|-------|----------|
+| `svg3dx-core-v*-windows-x64.zip` | `svg3dx_core.dll` + import lib + `dump_json.exe` + `svg3dx.h` |
+| `svg3dx-core-v*-linux-x64.zip` | `libsvg3dx_core.so` + `dump_json` + `svg3dx.h` |
+
+Publish order for a version: tag → wait for Release assets → `cargo publish -p svg3dx-core` → `wasm-pack` + `npm publish` (pkg). Re-run / backfill via Actions **workflow_dispatch** with the tag name.
+
 ## Multi-repo layout
 
 See [docs/REPOS.md](docs/REPOS.md).
