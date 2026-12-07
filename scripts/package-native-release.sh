@@ -7,6 +7,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${1:?version required (e.g. 0.2.6)}"
 OUT_DIR="${2:?output directory required}"
+mkdir -p "$OUT_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 
 STAGE="$OUT_DIR/stage"
@@ -39,7 +41,6 @@ Docs: https://github.com/xiaohunqupo/svg3dx-core
 crates.io: https://crates.io/crates/svg3dx-core
 EOF
 
-mkdir -p "$OUT_DIR"
 (
   cd "$STAGE"
   zip -r "$OUT_DIR/$ZIP_NAME" include lib bin README.txt
