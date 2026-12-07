@@ -91,7 +91,9 @@ GitHub Actions（`.github/workflows/ci.yml`）在 `main` / PR 上：
 
 ## Releases（原生二进制）
 
-推送 `v*` 标签会跑 [`.github/workflows/release.yml`](.github/workflows/release.yml)，在 **GitHub Actions** 的 Windows / Linux runner 上编译（不是本机），并把 zip 挂到 [GitHub Release](https://github.com/xiaohunqupo/svg3dx-core/releases)：
+推送 `v*` 标签会跑 [`.github/workflows/release.yml`](.github/workflows/release.yml)，在 **GitHub Actions** 上编译（不是本机），并把 zip 挂到 [GitHub Release](https://github.com/xiaohunqupo/svg3dx-core/releases)。
+
+为兼容性固定较老镜像（不用 `*-latest`）：**`windows-2022`**（Visual Studio **2022** / MSVC）与 **`ubuntu-22.04`**。
 
 | 附件 | 内容 |
 |------|------|

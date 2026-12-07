@@ -28,9 +28,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # Pin older images for wider ABI/glibc/MSVC redistributable compatibility
+          # (windows-latest is currently VS 2026 / MSVC 19.52).
+          - os: ubuntu-22.04
             platform: linux-x64
-          - os: windows-latest
+          - os: windows-2022
             platform: windows-x64
     runs-on: ${{ matrix.os }}
     defaults:
@@ -90,6 +92,30 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Setup MSVC (VS 2022)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+          vsversion: "2022"
+
+      - name: Record toolchain
+        id: toolchain
+        shell: bash
+        run: |
+          if [[ "${{ runner.os }}" == "Windows" ]]; then
+            CL_VER="$(cl.exe 2>&1 | head -n 1 | tr -d '\r' || true)"
+            NOTE="Built on windows-2022 / Visual Studio 2022 (MSVC). ${CL_VER}"
+          else
+            NOTE="Built on ubuntu-22.04 (glibc of that image). $(cc -dumpfullversion 2>/dev/null || cc -dumpversion) / $(rustc -V)"
+          fi
+          {
+            echo "note<<EOF"
+            echo "$NOTE"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "$NOTE"
+
       - name: Cache cargo
         uses: actions/cache@v4
         with:
@@ -121,8 +147,13 @@ jobs:
 
       - name: Configure + build dump_json
         run: |
-          cmake -S cpp -B cpp/build
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cmake -S cpp -B cpp/build -G "Visual Studio 17 2022" -A x64
+          else
+            cmake -S cpp -B cpp/build
+          fi
           cmake --build cpp/build --config Release
+        shell: bash
 
       - name: Smoke dump_json (Linux)
         if: runner.os == 'Linux'
@@ -154,6 +185,7 @@ jobs:
         if: runner.os == 'Linux'
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/svg3dx-core/target
+          TOOLCHAIN_NOTE: ${{ steps.toolchain.outputs.note }}
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq zip
           bash ./scripts/package-native-release.sh "${{ steps.meta.outputs.version }}" dist
@@ -162,6 +194,7 @@ jobs:
         if: runner.os == 'Windows'
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/svg3dx-core/target
+          TOOLCHAIN_NOTE: ${{ steps.toolchain.outputs.note }}
         shell: pwsh
         run: |
           & ".\scripts\package-native-release.ps1" -Version "${{ steps.meta.outputs.version }}" -OutDir dist

@@ -91,7 +91,9 @@ GitHub Actions (`.github/workflows/ci.yml`) on `main` / PR:
 
 ## Releases (native binaries)
 
-Pushing a `v*` tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml) on **GitHub Actions** (Windows + Linux runners — not your laptop) and attaches zips to the [GitHub Release](https://github.com/xiaohunqupo/svg3dx-core/releases):
+Pushing a `v*` tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml) on **GitHub Actions** (not your laptop) and attaches zips to the [GitHub Release](https://github.com/xiaohunqupo/svg3dx-core/releases).
+
+Runners are pinned for broader compatibility (not `*-latest`): **`windows-2022`** (Visual Studio **2022** / MSVC) and **`ubuntu-22.04`**.
 
 | Asset | Contents |
 |-------|----------|

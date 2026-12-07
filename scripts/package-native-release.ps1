@@ -46,6 +46,8 @@ Contents:
 Smoke:
   .\bin\dump_json.exe path\to\file.svg3dx --dll .\bin\svg3dx_core.dll
 
+Toolchain: $(if ($env:TOOLCHAIN_NOTE) { $env:TOOLCHAIN_NOTE } else { "unspecified" })
+
 Docs: https://github.com/xiaohunqupo/svg3dx-core
 crates.io: https://crates.io/crates/svg3dx-core
 "@ | Set-Content -Encoding utf8 (Join-Path $Stage "README.txt")

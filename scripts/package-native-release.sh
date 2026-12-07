@@ -37,6 +37,8 @@ Contents:
 Smoke:
   ./bin/dump_json path/to/file.svg3dx --dll ./lib/libsvg3dx_core.so
 
+Toolchain: ${TOOLCHAIN_NOTE:-unspecified}
+
 Docs: https://github.com/xiaohunqupo/svg3dx-core
 crates.io: https://crates.io/crates/svg3dx-core
 EOF
