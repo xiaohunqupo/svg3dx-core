@@ -1,12 +1,22 @@
 use super::scope::ParamScope;
 use super::types::Value;
 use crate::error::Warning;
+use std::cell::RefCell;
 
 /// Evaluate an expression string in the given scope.
 /// Supports: + - * /, CSS Values L4 math functions, comparisons, and/or/not,
 /// parentheses, `var(--name)`, `calc(...)`.
 pub fn evaluate(expr: &str, scope: &ParamScope) -> Result<Value, Warning> {
-    let mut parser = Parser::new(expr.trim(), scope);
+    let resolving = RefCell::new(Vec::new());
+    evaluate_with(expr, scope, &resolving)
+}
+
+fn evaluate_with(
+    expr: &str,
+    scope: &ParamScope,
+    resolving: &RefCell<Vec<String>>,
+) -> Result<Value, Warning> {
+    let mut parser = Parser::new(expr.trim(), scope, resolving);
     let value = parser.parse_or()?;
     parser.skip_ws();
     if !parser.eof() {
@@ -234,14 +244,17 @@ struct Parser<'a> {
     input: &'a str,
     pos: usize,
     scope: &'a ParamScope,
+    /// Bare custom-property names currently being re-evaluated (cycle guard).
+    resolving: &'a RefCell<Vec<String>>,
 }
 
 impl<'a> Parser<'a> {
-    fn new(input: &'a str, scope: &'a ParamScope) -> Self {
+    fn new(input: &'a str, scope: &'a ParamScope, resolving: &'a RefCell<Vec<String>>) -> Self {
         Self {
             input,
             pos: 0,
             scope,
+            resolving,
         }
     }
 
@@ -844,10 +857,73 @@ impl<'a> Parser<'a> {
     }
 
     fn lookup_name(&self, name: &str) -> Result<Value, Warning> {
-        self.scope
+        let v = self
+            .scope
             .lookup(name)
-            .ok_or_else(|| Warning::new(format!("undefined parameter: {name}")))
+            .ok_or_else(|| Warning::new(format!("undefined parameter: {name}")))?;
+        // CSS-like: expression-valued custom properties are substituted then
+        // re-evaluated (`--D: min(...)` / `10 + 20` / `pi` → `var(--D)`).
+        // Opaque strings (`stainless`) are left as String.
+        match v {
+            Value::String(s) => {
+                let t = s.trim();
+                if t.is_empty() || !is_expr_like_custom_prop(t) {
+                    return Ok(Value::String(s));
+                }
+                {
+                    let mut stack = self.resolving.borrow_mut();
+                    if stack.iter().any(|n| n == name) {
+                        return Err(Warning::new(format!(
+                            "cyclic custom property: {name}"
+                        )));
+                    }
+                    stack.push(name.to_string());
+                }
+                let result = evaluate_with(t, self.scope, self.resolving);
+                self.resolving.borrow_mut().pop();
+                result
+            }
+            other => Ok(other),
+        }
     }
+}
+
+/// Whether a stored custom-property string should be re-parsed on `var()`.
+fn is_expr_like_custom_prop(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    if contains_math_or_var_call(&lower) {
+        return true;
+    }
+    match lower.as_str() {
+        "pi" | "e" | "infinity" | "-infinity" | "nan" | "true" | "false" => {
+            return true;
+        }
+        _ => {}
+    }
+    let t = s.trim();
+    if t.starts_with('(') {
+        return true;
+    }
+    if lower.ends_with("deg")
+        || lower.ends_with("rad")
+        || lower.ends_with("grad")
+        || lower.ends_with("turn")
+    {
+        return true;
+    }
+    // Infix ops without a wrapping math call (`10 + 20`, `3*var` already
+    // caught above). Dashed idents like `foo-bar` are not expressions.
+    if t.contains(" + ")
+        || t.contains(" - ")
+        || t.contains(" * ")
+        || t.contains(" / ")
+        || t.contains('+')
+        || t.contains('*')
+        || t.contains('/')
+    {
+        return true;
+    }
+    false
 }
 
 fn as_num(v: &Value, ctx: &str) -> Result<f64, Warning> {
@@ -1018,6 +1094,62 @@ mod tests {
             evaluate("calc(var(--R) / 3)", &scope).unwrap(),
             Value::Number(50.0 / 3.0)
         );
+    }
+
+    #[test]
+    fn derived_custom_property_reevaluates_on_var() {
+        // `.reality { --D: min(var(--P2), var(--P6) / 10); }` then
+        // `width="calc(2 * var(--D))"`.
+        let mut scope = ParamScope::new();
+        scope.set_local("P2", Value::Number(135.0));
+        scope.set_local("P6", Value::Number(200.0));
+        scope.set_local(
+            "D",
+            Value::String("min(var(--P2), var(--P6) / 10)".into()),
+        );
+        scope.set_local(
+            "H1",
+            Value::String("calc(0.8 * var(--P4) - 0.9 * var(--P5) - var(--P2) / 2 - 5)".into()),
+        );
+        scope.set_local("P4", Value::Number(300.0));
+        scope.set_local("P5", Value::Number(100.0));
+        assert_eq!(
+            evaluate("calc(2 * var(--D))", &scope).unwrap(),
+            Value::Number(40.0)
+        );
+        assert_eq!(
+            evaluate("var(--H1)", &scope).unwrap(),
+            Value::Number(0.8 * 300.0 - 0.9 * 100.0 - 135.0 / 2.0 - 5.0)
+        );
+    }
+
+    #[test]
+    fn derived_infix_keyword_and_opaque_string() {
+        let mut scope = ParamScope::new();
+        scope.set_local("Sum", Value::String("10 + 20".into()));
+        scope.set_local("HalfTurn", Value::String("pi".into()));
+        scope.set_local("Label", Value::String("stainless".into()));
+        assert_eq!(
+            evaluate("calc(2 * var(--Sum))", &scope).unwrap(),
+            Value::Number(60.0)
+        );
+        assert_eq!(
+            evaluate("calc(var(--HalfTurn) / 2)", &scope).unwrap(),
+            Value::Number(std::f64::consts::PI / 2.0)
+        );
+        // Opaque strings stay strings when `var()` is the whole attr.
+        assert_eq!(
+            evaluate("var(--Label)", &scope).unwrap(),
+            Value::String("stainless".into())
+        );
+    }
+
+    #[test]
+    fn cyclic_custom_property_errors() {
+        let mut scope = ParamScope::new();
+        scope.set_local("A", Value::String("var(--B)".into()));
+        scope.set_local("B", Value::String("var(--A)".into()));
+        assert!(evaluate("var(--A)", &scope).is_err());
     }
 
     #[test]
