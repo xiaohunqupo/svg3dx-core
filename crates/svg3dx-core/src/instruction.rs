@@ -166,8 +166,9 @@ pub enum GeometryInstruction {
         transform: Mat4x3,
     },
     /// A named group expanded in-place (used when emitting defs content).
-    /// Also wraps `s3dx:if` / `s3dx:if-not` so skipped branches keep a stable
-    /// path slot when `EvalOptions::retain_inactive` is set.
+    /// Also wraps `s3dx:if` / `s3dx:if-not` and `s3dx:loop-*` so each element
+    /// keeps one child slot (stable treePath). Skipped branches set `inactive`
+    /// when `EvalOptions::retain_inactive` is set.
     Group {
         node_id: String,
         id: Option<String>,

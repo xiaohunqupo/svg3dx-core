@@ -209,6 +209,75 @@ fn loop_range_shrink_via_external_not_needed_but_transform_diff_works() {
 }
 
 #[test]
+fn sibling_loop_ranges_use_distinct_node_id_prefixes() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
+          <defs>
+            <g id="reality">
+              <s3dx:loop-range start="0" end="1" step="1">
+                <s3dx:box length="1" width="1" height="1"/>
+              </s3dx:loop-range>
+              <s3dx:loop-range start="0" end="1" step="1">
+                <s3dx:box length="2" width="1" height="1"/>
+              </s3dx:loop-range>
+            </g>
+          </defs>
+          <s3dx:model id="m" mode="solid" active="true">
+            <s3dx:use href="#reality"/>
+          </s3dx:model>
+        </svg>"##;
+    let (_session, update) = DocumentSession::open(svg).unwrap();
+    let box_ids: Vec<String> = update
+        .result
+        .instructions
+        .iter()
+        .flat_map(flatten)
+        .filter_map(|i| match i {
+            GeometryInstruction::Primitive {
+                kind: PrimitiveKind::Box,
+                node_id,
+                ..
+            } => Some(node_id.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(box_ids.len(), 2, "{box_ids:?}");
+    // Sibling slot, then iteration: `loop-range:0/loop-range:0` vs `loop-range:1/loop-range:0`.
+    assert!(
+        box_ids
+            .iter()
+            .any(|id| id.contains("loop-range:0/loop-range:0/")),
+        "{box_ids:?}"
+    );
+    assert!(
+        box_ids
+            .iter()
+            .any(|id| id.contains("loop-range:1/loop-range:0/")),
+        "{box_ids:?}"
+    );
+    let group_ids: Vec<String> = update
+        .result
+        .instructions
+        .iter()
+        .flat_map(flatten)
+        .filter_map(|i| match i {
+            GeometryInstruction::Group {
+                node_id, id: None, ..
+            } if node_id.contains("loop-range") => Some(node_id.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        group_ids.iter().any(|id| id.ends_with("loop-range:0")),
+        "{group_ids:?}"
+    );
+    assert!(
+        group_ids.iter().any(|id| id.ends_with("loop-range:1")),
+        "{group_ids:?}"
+    );
+}
+
+#[test]
 fn declared_params_from_class_rules() {
     let (session, _) = DocumentSession::open(&sample_svg("2")).unwrap();
     let decls = session.declared_params();

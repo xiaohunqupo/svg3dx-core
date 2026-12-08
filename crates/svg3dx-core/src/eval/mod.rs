@@ -1332,7 +1332,7 @@ fn eval_condition(
     // commit while only the baked children move.
     //
     // `local_xf` only: parent transform lives on ancestor Groups (named / nested
-    // g). `then(parent_xf)` remains for flat parents (e.g. loop iterations).
+    // g, loop). `then(parent_xf)` folds a still-flat ancestor into this wrapper.
     let child_world = local_xf.then(world_xf);
     let mut children = Vec::new();
     for child in el.child_elements() {
@@ -1388,61 +1388,61 @@ fn eval_loop(
     group_cache: &mut HashMap<String, Vec<GeometryInstruction>>,
     visiting: &mut HashSet<String>,
 ) -> Vec<GeometryInstruction> {
-    let Some(iter) = loop_eval::prepare_loop(el, scope, warnings) else {
-        return Vec::new();
-    };
-    let local_xf = parse_transform_attr(el, scope, warnings);
-    let xf = local_xf.then(parent_xf);
+    push_element_scope(scope, el);
     let loop_kind = el.name.as_str(); // loop-range / loop-points
+    // Always consume a path slot so sibling loop:N indices match markup order,
+    // even when the loop fails to prepare.
+    let node_id = path.next(loop_kind);
+    let local_xf = parse_transform_attr(el, scope, warnings);
 
     let mut out = Vec::new();
-    match iter {
-        loop_eval::LoopIter::Points(points) => {
-            for (index, value) in points.into_iter().enumerate() {
-                scope.push_frame();
-                inject_loop_vars(scope, index, value);
-                let mut iter_path = path.child_prefix(&format!("{loop_kind}:{index}"));
-                let child_world = local_xf.then(world_xf);
-                for child in el.child_elements() {
-                    out.extend(eval_node(
-                        child,
-                        doc,
-                        scope,
-                        xf,
-                        child_world,
-                        &mut iter_path,
-                        warnings,
-                        group_cache,
-                        visiting,
-                    ));
-                }
-                scope.pop_frame();
+    if let Some(iter) = loop_eval::prepare_loop(el, scope, warnings) {
+        // Keep `s3dx:transform` on the wrapper Group (same contract as `if`).
+        // Children stay in the loop-local frame so sibling loops do not share
+        // node ids and treePath indices stay aligned with the document.
+        let child_world = local_xf.then(world_xf);
+        let steps: Vec<(usize, Value)> = match iter {
+            loop_eval::LoopIter::Points(points) => points.into_iter().enumerate().collect(),
+            loop_eval::LoopIter::Range { values } => values
+                .into_iter()
+                .enumerate()
+                .map(|(index, value)| (index, Value::Number(value)))
+                .collect(),
+        };
+        for (index, value) in steps {
+            scope.push_frame();
+            inject_loop_vars(scope, index, value);
+            let mut iter_path = path
+                .under(&node_id)
+                .child_prefix(&format!("{loop_kind}:{index}"));
+            for child in el.child_elements() {
+                out.extend(eval_node(
+                    child,
+                    doc,
+                    scope,
+                    Mat4x3::identity(),
+                    child_world,
+                    &mut iter_path,
+                    warnings,
+                    group_cache,
+                    visiting,
+                ));
             }
-        }
-        loop_eval::LoopIter::Range { values } => {
-            for (index, value) in values.into_iter().enumerate() {
-                scope.push_frame();
-                inject_loop_vars(scope, index, Value::Number(value));
-                let mut iter_path = path.child_prefix(&format!("{loop_kind}:{index}"));
-                let child_world = local_xf.then(world_xf);
-                for child in el.child_elements() {
-                    out.extend(eval_node(
-                        child,
-                        doc,
-                        scope,
-                        xf,
-                        child_world,
-                        &mut iter_path,
-                        warnings,
-                        group_cache,
-                        visiting,
-                    ));
-                }
-                scope.pop_frame();
-            }
+            scope.pop_frame();
         }
     }
-    out
+
+    let styles = scope.resolved_styles();
+    scope.pop_node();
+
+    vec![GeometryInstruction::Group {
+        node_id,
+        id: None,
+        styles,
+        children: out,
+        transform: local_xf.then(parent_xf),
+        inactive: false,
+    }]
 }
 
 #[allow(clippy::too_many_arguments)]
