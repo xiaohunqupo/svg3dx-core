@@ -95,6 +95,26 @@ impl Value {
         }
         Value::Vector(nums)
     }
+
+    /// Convert a JSON value used by FFI hosts into a runtime [`Value`].
+    ///
+    /// JSON `null` becomes an empty string (not the literal `"null"`).
+    pub fn from_json(v: serde_json::Value) -> Self {
+        match v {
+            serde_json::Value::Null => Value::String(String::new()),
+            serde_json::Value::Number(n) => Value::Number(n.as_f64().unwrap_or(0.0)),
+            serde_json::Value::Bool(b) => Value::Bool(b),
+            serde_json::Value::String(s) => Value::parse_literal(&s),
+            serde_json::Value::Array(arr) => {
+                let nums: Option<Vec<f64>> = arr.iter().map(|x| x.as_f64()).collect();
+                match nums {
+                    Some(v) => Value::Vector(v),
+                    None => Value::String(serde_json::Value::Array(arr).to_string()),
+                }
+            }
+            other => Value::parse_literal(&other.to_string()),
+        }
+    }
 }
 
 impl fmt::Display for Value {
@@ -126,6 +146,18 @@ mod tests {
         assert_eq!(
             Value::parse_literal("solid"),
             Value::String("solid".into())
+        );
+    }
+
+    #[test]
+    fn from_json_null_is_empty_string() {
+        assert_eq!(
+            Value::from_json(serde_json::Value::Null),
+            Value::String(String::new())
+        );
+        assert_eq!(
+            Value::from_json(serde_json::json!(12)),
+            Value::Number(12.0)
         );
     }
 }

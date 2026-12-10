@@ -83,11 +83,12 @@ pub enum AnimationDesc {
 /// Walk the document and collect animation elements (with validation warnings).
 pub fn collect_animations(doc: &Document, warnings: &mut Vec<String>) -> Vec<AnimationDesc> {
     let mut out = Vec::new();
-    collect_in_element(&doc.root, true, &mut out, warnings);
+    collect_in_element(doc, &doc.root, true, &mut out, warnings);
     filter_param_animations(doc, out, warnings)
 }
 
 fn collect_in_element(
+    doc: &Document,
     el: &Element,
     is_doc_root: bool,
     out: &mut Vec<AnimationDesc>,
@@ -95,7 +96,7 @@ fn collect_in_element(
 ) {
     for child in el.child_elements() {
         if child.ns == Namespace::S3dx && child.name == "animate" {
-            if let Some(desc) = parse_animate(child, el, is_doc_root, warnings) {
+            if let Some(desc) = parse_animate(doc, child, el, is_doc_root, warnings) {
                 out.push(desc);
             }
             continue;
@@ -106,7 +107,7 @@ fn collect_in_element(
             }
             continue;
         }
-        collect_in_element(child, false, out, warnings);
+        collect_in_element(doc, child, false, out, warnings);
     }
 }
 
@@ -192,6 +193,7 @@ fn parse_repeat(s: &str) -> Option<(bool, f64)> {
 }
 
 fn parse_animate(
+    doc: &Document,
     el: &Element,
     parent: &Element,
     parent_is_doc_root: bool,
@@ -215,20 +217,11 @@ fn parse_animate(
         return None;
     }
 
-    if !root_scope && !parent_declares_direct_custom_prop(parent, &attribute_name) {
-        // Also accept class-rule declarations on the parent.
-        let via_class = parent.classes().iter().any(|c| {
-            // class_rules live on Document — checked in filter for root only.
-            // For <g>, require inline direct literal per v1.
-            let _ = c;
-            false
-        });
-        if !via_class {
-            warnings.push(format!(
-                "s3dx:animate: '{attribute_name}' has no direct inline literal on parent <g> — ignored"
-            ));
-            return None;
-        }
+    if !root_scope && !parent_declares_direct_custom_prop(doc, parent, &attribute_name) {
+        warnings.push(format!(
+            "s3dx:animate: '{attribute_name}' has no direct literal on parent <g> (inline style or class rule) — ignored"
+        ));
+        return None;
     }
 
     Some(AnimationDesc::Param {
@@ -241,7 +234,9 @@ fn parse_animate(
     })
 }
 
-fn parent_declares_direct_custom_prop(parent: &Element, dashed: &str) -> bool {
+/// Spec §10.2: `<g>` whitelist is a direct literal on the parent via inline `style`
+/// or a class rule that applies to the parent.
+fn parent_declares_direct_custom_prop(doc: &Document, parent: &Element, dashed: &str) -> bool {
     if let Some(style) = parent.attr("style") {
         for decl in style.split(';') {
             let decl = decl.trim();
@@ -251,6 +246,15 @@ fn parent_declares_direct_custom_prop(parent: &Element, dashed: &str) -> bool {
             if let Some((name, value)) = decl.split_once(':') {
                 if name.trim() == dashed {
                     return crate::params::is_direct_param_value(value.trim());
+                }
+            }
+        }
+    }
+    for class in parent.classes() {
+        if let Some(props) = doc.class_rules.get(&class) {
+            if let Some(raw) = props.get(dashed) {
+                if crate::params::is_direct_param_value(raw) {
+                    return true;
                 }
             }
         }
@@ -523,5 +527,42 @@ mod tests {
         assert!(parse_repeat("indefinite").is_none());
         assert!(parse_repeat("-1").is_none());
         assert!(parse_repeat("1.5").is_none());
+    }
+
+    #[test]
+    fn animate_on_g_accepts_class_rule_literal() {
+        let svg = r##"
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
+          <style>.arm { --yaw: 0; }</style>
+          <defs>
+            <g id="main">
+              <g id="joint" class="arm">
+                <s3dx:animate attributeName="--yaw" from="0" to="45" dur="2s"/>
+                <s3dx:box length="10" width="10" height="10"/>
+              </g>
+            </g>
+          </defs>
+          <s3dx:model id="m" mode="solid" active="true">
+            <s3dx:use href="#main"/>
+          </s3dx:model>
+        </svg>"##;
+        let doc = crate::parser::parse_xml(svg).unwrap();
+        let mut warnings = Vec::new();
+        let anims = collect_animations(&doc, &mut warnings);
+        assert!(
+            warnings.is_empty(),
+            "unexpected warnings: {warnings:?}"
+        );
+        assert_eq!(anims.len(), 1);
+        assert!(matches!(
+            &anims[0],
+            AnimationDesc::Param {
+                attribute_name,
+                root_scope: false,
+                parent_id: Some(id),
+                ..
+            } if attribute_name == "--yaw" && id == "joint"
+        ));
     }
 }

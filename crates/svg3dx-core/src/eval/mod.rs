@@ -18,7 +18,7 @@ use crate::instruction::{
     TextureDesc,
     PrimitiveKind,
 };
-use crate::params::{resolve_attr, resolve_attr_no_ref, ParamScope, Value};
+use crate::params::{resolve_attr, ParamScope, Value};
 use crate::parser::{Document, Element, Namespace, Node as DomNode};
 
 pub struct EvalOptions {
@@ -1139,7 +1139,7 @@ fn eval_group(
     // Named groups include their own `s3dx:transform` (and ancestors) in world_xf.
     // Instruction transforms still stay on the wrapper Group (gizmo-friendly).
     let world_xf = if let Some(id) = el.id() {
-        element_world_xf(doc, id, scope).unwrap_or(world_xf)
+        element_world_xf(doc, id, scope, warnings).unwrap_or(world_xf)
     } else {
         world_xf
     };
@@ -1270,6 +1270,7 @@ fn element_world_xf(
     doc: &Document,
     id: &str,
     base_scope: &ParamScope,
+    warnings: &mut Vec<String>,
 ) -> std::result::Result<Mat4x3, crate::error::Warning> {
     use crate::error::Warning;
     let path = doc
@@ -1293,9 +1294,27 @@ fn element_world_xf(
         };
         push_element_scope(&mut scope, el);
         let local_xf = match el.s3dx_attr("transform") {
-            Some(raw) => match resolve_attr_no_ref(raw, &scope) {
-                Ok(v) => Mat4x3::from_value(&v).unwrap_or_else(|_| Mat4x3::identity()),
-                Err(_) => Mat4x3::identity(),
+            Some(raw) => match resolve_attr(raw, &scope) {
+                Ok(v) => match Mat4x3::from_value(&v) {
+                    Ok(m) => m,
+                    Err(w) => match Mat4x3::parse(&v.expand_for_attr()) {
+                        Ok(m) => m,
+                        Err(_) => {
+                            warnings.push(format!(
+                                "s3dx:transform on #{id}: {} — using identity",
+                                w.message
+                            ));
+                            Mat4x3::identity()
+                        }
+                    },
+                },
+                Err(w) => {
+                    warnings.push(format!(
+                        "s3dx:transform on #{id}: {} — using identity",
+                        w.message
+                    ));
+                    Mat4x3::identity()
+                }
             },
             None => Mat4x3::identity(),
         };

@@ -83,8 +83,8 @@ cmake -S cpp -B cpp/build && cmake --build cpp/build
 GitHub Actions (`.github/workflows/ci.yml`) on `main` / PR:
 
 1. Checkout sibling `svg3dx` (samples for integration tests)
-2. `cargo test` + release C ABI build
-3. `./scripts/generate-c-header.sh --check` (header drift)
+2. `cargo test -p svg3dx-core` and `cargo test -p svg3dx-ffi-c`
+3. Release C ABI build + `./scripts/generate-c-header.sh --check` (header drift)
 4. CMake `dump_json` smoke against the official sample
 5. `wasm-pack` → `pkg/`
 6. Upload `pkg/`, `svg3dx.h`, `.so`, `dump_json`

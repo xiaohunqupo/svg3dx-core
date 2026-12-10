@@ -30,11 +30,38 @@ Svg3dxResult *svg3dx_parse_with_params(const uint8_t *input,
                                        const char *params_json,
                                        const char *model);
 
-// Open a document session. Returns NULL on allocation failure; check update via out param.
-// On success, `*out_update` receives the first UpdateResult JSON (caller frees with svg3dx_free_result).
+// Like [`svg3dx_parse_with_params`] with `retain_inactive` and optional `extra_defs_json`
+// (JSON string array of extra named defs group ids).
+Svg3dxResult *svg3dx_parse_with_options(const uint8_t *input,
+                                        size_t input_len,
+                                        const char *params_json,
+                                        const char *model,
+                                        bool retain_inactive,
+                                        const char *extra_defs_json);
+
+// Optimize an svg3dx document. `options_json` is optional camelCase JSON matching
+// [`OptimizeOptions`]. Returns JSON `{ "xml", "stats", "changed" }` (same shape as WASM).
+Svg3dxResult *svg3dx_optimize_xml(const uint8_t *input, size_t input_len, const char *options_json);
+
+// Parse then serialize (DOM round-trip) without optimize. Returns JSON `{"xml":"..."}`.
+Svg3dxResult *svg3dx_serialize_xml(const uint8_t *input, size_t input_len);
+
+// Open a document session with default params/model options.
+//
+// Returns NULL on UTF-8/parse/open failure as well as allocation failure. On failure
+// `*out_update` may still receive an error [`Svg3dxResult`] that the caller must free
+// with [`svg3dx_free_result`] if non-NULL. On success, `*out_update` receives the first
+// UpdateResult JSON (also freed with [`svg3dx_free_result`]).
 Svg3dxSession *svg3dx_session_open(const uint8_t *input,
                                    size_t input_len,
                                    Svg3dxResult **out_update);
+
+// Open a session with external params and optional active model (same as WASM `openWith`).
+Svg3dxSession *svg3dx_session_open_with(const uint8_t *input,
+                                        size_t input_len,
+                                        const char *params_json,
+                                        const char *model,
+                                        Svg3dxResult **out_update);
 
 // Merge external params JSON object and re-evaluate. Returns UpdateResult JSON.
 Svg3dxResult *svg3dx_session_patch_params(Svg3dxSession *session, const char *params_json);
@@ -51,16 +78,67 @@ Svg3dxResult *svg3dx_session_reload(Svg3dxSession *session, const uint8_t *input
 // Force re-evaluate with current params/model. Returns UpdateResult JSON.
 Svg3dxResult *svg3dx_session_evaluate(Svg3dxSession *session);
 
+// Remove one external param override and re-evaluate. Returns UpdateResult JSON.
+Svg3dxResult *svg3dx_session_clear_param(Svg3dxSession *session, const char *name);
+
+// Keep skipped if/if-not branches as inactive groups and re-evaluate.
+Svg3dxResult *svg3dx_session_set_retain_inactive(Svg3dxSession *session, bool retain);
+
+// Set on-demand extra named defs group ids (`extra_defs_json` JSON string array).
+Svg3dxResult *svg3dx_session_set_extra_defs(Svg3dxSession *session, const char *extra_defs_json);
+
+// Declared `--*` params from class rules / root style (JSON array).
+Svg3dxResult *svg3dx_session_declared_params(const Svg3dxSession *session);
+
+// Parse and begin progressive evaluation (no update yet). On failure returns NULL and
+// optionally sets `*out_error` to a Rust-allocated C string (free with [`svg3dx_string_free`]).
+Svg3dxSession *svg3dx_session_begin_open_progressive(const uint8_t *input,
+                                                     size_t input_len,
+                                                     const char *params_json,
+                                                     const char *model,
+                                                     bool retain_inactive,
+                                                     const char *extra_defs_json,
+                                                     char **out_error);
+
+// Re-parse and start progressive evaluation. Returns empty JSON object on success.
+Svg3dxResult *svg3dx_session_begin_reload_progressive(Svg3dxSession *session,
+                                                      const uint8_t *input,
+                                                      size_t input_len);
+
+// Next progressive evaluation batch as EvalBatch JSON, or NULL when idle
+// (no progressive evaluation in progress / already drained).
+// A null `session` returns an error result (not NULL), so callers can tell
+// idle apart from invalid session.
+Svg3dxResult *svg3dx_session_next_batch(Svg3dxSession *session);
+
+// Finish progressive open/reload into UpdateResult JSON.
+Svg3dxResult *svg3dx_session_finish_progressive(Svg3dxSession *session);
+
+// Models for the in-flight progressive evaluation (empty JSON array if idle).
+Svg3dxResult *svg3dx_session_progressive_models_json(const Svg3dxSession *session);
+
+Svg3dxResult *svg3dx_session_progressive_materials_json(const Svg3dxSession *session);
+
+Svg3dxResult *svg3dx_session_progressive_textures_json(const Svg3dxSession *session);
+
+Svg3dxResult *svg3dx_session_progressive_warnings_json(const Svg3dxSession *session);
+
+// Planned batch count for progressive evaluation, or -1 when idle.
+int64_t svg3dx_session_progressive_total_hint(const Svg3dxSession *session);
+
 // Resolve an attribute expression in the session document-root param scope.
 //
 // `raw` is a NUL-terminated UTF-8 C string. Returns JSON
 // `{ "ok": true, "value": ... }` or `{ "ok": false, "warning": "..." }`.
+// [`svg3dx_result_ok`] is true when this JSON payload was encoded; expression
+// success vs failure is the inner JSON `ok` field.
 Svg3dxResult *svg3dx_session_resolve_attr(const Svg3dxSession *session, const char *raw);
 
 // Current session revision (increments on successful re-evaluate).
 uint64_t svg3dx_session_revision(const Svg3dxSession *session);
 
-// Free a session opened by `svg3dx_session_open`.
+// Free a session from `svg3dx_session_open`, `svg3dx_session_open_with`, or
+// `svg3dx_session_begin_open_progressive`.
 void svg3dx_session_free(Svg3dxSession *session);
 
 // True if the result JSON is a successful EvaluationResult / UpdateResult.
@@ -79,11 +157,12 @@ size_t svg3dx_result_warning_count(const Svg3dxResult *result);
 void svg3dx_free_result(Svg3dxResult *result);
 
 // Open a `.svg3dxz` ZIP. On failure returns NULL and optionally fills `*out_error`
-// with a malloc'd C string (caller frees via `svg3dx_string_free`).
+// with a Rust-allocated C string (caller frees via [`svg3dx_string_free`]).
 Svg3dxPackageHandle *svg3dx_package_open(const uint8_t *data, size_t data_len, char **out_error);
 
 // Open standalone UTF-8 `.svg3dx` or `.svg3dxz` ZIP.
 // `hint` may be NULL; typically a file name like `model.svg3dxz`.
+// On failure, `*out_error` is a Rust-allocated C string (free with [`svg3dx_string_free`]).
 Svg3dxPackageHandle *svg3dx_package_open_document(const uint8_t *data,
                                                   size_t data_len,
                                                   const char *hint,
@@ -95,7 +174,7 @@ Svg3dxPackageHandle *svg3dx_package_create(const uint8_t *main_xml,
                                            char **out_error);
 
 // Add or replace a sidecar asset. `path` is a relative package path (NUL-terminated).
-// Returns false on error (see `out_error`).
+// Returns false on error. `*out_error` is Rust-allocated (free with [`svg3dx_string_free`]).
 bool svg3dx_package_set_asset(Svg3dxPackageHandle *package,
                               const char *path,
                               const uint8_t *data,
@@ -122,6 +201,7 @@ const uint8_t *svg3dx_package_asset_data(const Svg3dxPackageHandle *package, siz
 size_t svg3dx_package_asset_len(const Svg3dxPackageHandle *package, size_t index);
 
 // Write package to `.svg3dxz` bytes. Caller frees with `svg3dx_buffer_free`.
+// On failure `*out_error` is Rust-allocated (free with [`svg3dx_string_free`]).
 Svg3dxBuffer *svg3dx_package_write(const Svg3dxPackageHandle *package, char **out_error);
 
 const uint8_t *svg3dx_buffer_data(const Svg3dxBuffer *buf);

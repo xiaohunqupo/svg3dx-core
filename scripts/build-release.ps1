@@ -11,6 +11,10 @@ Write-Host "==> cargo test svg3dx-core"
 cargo test -p svg3dx-core
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+Write-Host "==> cargo test svg3dx-ffi-c"
+cargo test -p svg3dx-ffi-c
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 Write-Host "==> cargo build svg3dx-ffi-c --release"
 cargo build -p svg3dx-ffi-c --release
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

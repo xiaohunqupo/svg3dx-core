@@ -41,7 +41,7 @@ impl ParamScope {
     }
 
     /// Clone external params + class rules with an empty element/frame stack
-    /// (for resolving `ref(#id)` along a fresh ancestor walk).
+    /// (for resolving transforms / attrs along a fresh ancestor walk).
     pub fn clone_params_only(&self) -> Self {
         Self {
             external: self.external.clone(),

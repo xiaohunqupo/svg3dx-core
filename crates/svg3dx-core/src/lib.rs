@@ -916,16 +916,10 @@ mod tests {
         }
     }
 
-    fn flatten<'a>(
-        inst: &'a GeometryInstruction,
-    ) -> Box<dyn Iterator<Item = &'a GeometryInstruction> + 'a> {
-        match inst {
-            GeometryInstruction::Group { children, .. }
-            | GeometryInstruction::BoolOp { operands: children, .. } => {
-                Box::new(std::iter::once(inst).chain(children.iter().flat_map(|c| flatten(c))))
-            }
-            _ => Box::new(std::iter::once(inst)),
-        }
+    fn flatten(
+        inst: &GeometryInstruction,
+    ) -> Box<dyn Iterator<Item = &GeometryInstruction> + '_> {
+        GeometryInstruction::walk(inst)
     }
 
     #[test]

@@ -83,8 +83,8 @@ cmake -S cpp -B cpp/build && cmake --build cpp/build
 GitHub Actions（`.github/workflows/ci.yml`）在 `main` / PR 上：
 
 1. 检出并列仓 `svg3dx`（集成测试用 samples）
-2. `cargo test` + release C ABI
-3. `./scripts/generate-c-header.sh --check`（头文件漂移检查）
+2. `cargo test -p svg3dx-core` 与 `cargo test -p svg3dx-ffi-c`
+3. release C ABI 构建 + `./scripts/generate-c-header.sh --check`（头文件漂移检查）
 4. CMake `dump_json` 对官方示例冒烟
 5. `wasm-pack` → `pkg/`
 6. 上传 `pkg/`、`svg3dx.h`、`.so`、`dump_json`

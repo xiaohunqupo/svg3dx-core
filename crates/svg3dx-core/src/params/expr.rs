@@ -58,7 +58,11 @@ pub fn resolve_attr(raw: &str, scope: &ParamScope) -> Result<Value, Warning> {
     Ok(Value::parse_literal(&expanded))
 }
 
-/// Alias for [`resolve_attr`] (historical name).
+/// Historical alias for [`resolve_attr`].
+///
+/// Kept for API stability; prefer [`resolve_attr`]. Draft 0.2 rejects `ref(#id)`
+/// inside the shared resolver, so the names no longer differ in behavior.
+#[deprecated(note = "use resolve_attr; identical since draft 0.2 dropped ref(#id)")]
 pub fn resolve_attr_no_ref(raw: &str, scope: &ParamScope) -> Result<Value, Warning> {
     resolve_attr(raw, scope)
 }

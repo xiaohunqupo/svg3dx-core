@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- C ABI parity with WASM session/write helpers: `svg3dx_parse_with_options`, `svg3dx_session_open_with`, clear/retain/extra-defs/declared-params, progressive open/reload batch APIs, `svg3dx_optimize_xml` / `svg3dx_serialize_xml`
+- `<s3dx:animate>` on `<g>` accepts class-rule direct literals (spec §10.2), not only inline `style`
+- `Value::from_json` for shared FFI JSON → `Value` conversion
+
+### Fixed
+
+- C docs: `svg3dx_session_open` returns NULL on parse/UTF-8 failure (not only allocation); package `out_error` strings are Rust-allocated (`svg3dx_string_free`), not `malloc`
+- Named-group world transform failures now warn instead of silently becoming identity
+- CHANGELOG 0.2.0 incorrectly listed `<s3dx:point>` / live `ref(#id)` as added (draft 0.2 warns/skips both)
+- `svg3dx_session_next_batch` returns an error result for a null session (NULL only means idle)
+- C/WASM param JSON helpers trim whitespace-only input like empty
+- `Value::from_json(null)` is an empty string, not the literal `"null"`
+
+### Changed
+
+- CI / release script also run `cargo test -p svg3dx-ffi-c`
+- WASM `serializeXml` now returns JSON `{"xml":"..."}` to match C `svg3dx_serialize_xml`
+
 ## [0.2.9] - 2026-12-10
 
 ### Fixed
@@ -92,8 +112,11 @@ Aligned with svg3dx draft 0.2. Draft 0.1 was never released; a 0.1 document is s
 
 ### Added
 
-- `<s3dx:point>` and live `ref(#id)` on point and point-list attributes
 - SMIL-shaped animation descriptors on `EvaluationResult.animations` (`<s3dx:animate>`, `<s3dx:animateTransform>`), including an optional element `id`
+
+### Changed
+
+- Draft 0.2 read path: leftover `<s3dx:point>` and `ref(#id)` warn and are skipped (not supported; see format spec §14)
 
 ### Removed
 

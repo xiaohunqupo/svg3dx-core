@@ -4,18 +4,6 @@ use svg3dx_core::{
     open_svg3dxz, parse_and_evaluate, BoolOpKind, GeometryInstruction, PrimitiveKind,
 };
 
-fn flatten<'a>(
-    inst: &'a GeometryInstruction,
-) -> Box<dyn Iterator<Item = &'a GeometryInstruction> + 'a> {
-    match inst {
-        GeometryInstruction::Group { children, .. }
-        | GeometryInstruction::BoolOp {
-            operands: children, ..
-        } => Box::new(std::iter::once(inst).chain(children.iter().flat_map(|c| flatten(c)))),
-        _ => Box::new(std::iter::once(inst)),
-    }
-}
-
 /// Official format repo root (`svg3dx`), not vendored into this library.
 fn svg3dx_root() -> PathBuf {
     if let Ok(p) = std::env::var("SVG3DX_ROOT") {
@@ -45,7 +33,11 @@ fn evaluate_draft_0_2_example() {
     assert_eq!(result.active_model.as_deref(), Some("solid-view"));
     assert_eq!(result.models.len(), 2);
 
-    let all: Vec<_> = result.instructions.iter().flat_map(|i| flatten(i)).collect();
+    let all: Vec<_> = result
+        .instructions
+        .iter()
+        .flat_map(GeometryInstruction::walk)
+        .collect();
 
     assert!(
         result.warnings.is_empty(),
@@ -128,7 +120,11 @@ fn evaluate_curve_and_construct_samples() {
             "{name} warnings: {:?}",
             result.warnings
         );
-        let all: Vec<_> = result.instructions.iter().flat_map(|i| flatten(i)).collect();
+        let all: Vec<_> = result
+            .instructions
+            .iter()
+            .flat_map(GeometryInstruction::walk)
+            .collect();
         for kind in *kinds {
             let found = all.iter().any(|i| {
                 matches!(
@@ -159,14 +155,10 @@ fn evaluate_curve_and_construct_samples() {
 
 #[test]
 fn evaluate_draft_0_2_ported_samples() {
+    // Keep samples not already asserted by the dedicated tests above.
     let names = [
-        "draft-0.2-arc.svg3dx",
         "draft-0.2-box.svg3dx",
-        "draft-0.2-example.svg3dx",
-        "draft-0.2-line.svg3dx",
         "draft-0.2-bool.svg3dx",
-        "draft-0.2-extrude.svg3dx",
-        "draft-0.2-materials.svg3dx",
     ];
     let mut ran = 0;
     for name in names {
@@ -198,7 +190,7 @@ fn evaluate_draft_0_2_materials_and_textures() {
         ("draft-0.2-materials-pbr.svg3dx", 3, 0),
         ("draft-0.2-function-textures.svg3dx", 3, 3),
         ("draft-0.2-texture-channels.svg3dx", 5, 6),
-        ("draft-0.2-materials-maps.svg3dx", 1, 3),
+        // materials-maps covered by evaluate_draft_0_2_materials_maps*
     ];
     let mut ran = 0;
     for (name, material_count, texture_count) in cases {
@@ -318,7 +310,11 @@ fn evaluate_draft_0_2_math_expr() {
         "unexpected warnings: {:?}",
         result.warnings
     );
-    let all: Vec<_> = result.instructions.iter().flat_map(|i| flatten(i)).collect();
+    let all: Vec<_> = result
+        .instructions
+        .iter()
+        .flat_map(GeometryInstruction::walk)
+        .collect();
     let cylinders = all
         .iter()
         .filter(|i| {
@@ -333,4 +329,92 @@ fn evaluate_draft_0_2_math_expr() {
         .count();
     // 1 hub + N posts (default --N: 6)
     assert_eq!(cylinders, 7, "expected hub + 6 posts, got {cylinders}");
+}
+
+#[test]
+fn evaluate_remaining_draft_0_2_samples_smoke() {
+    let names = [
+        "draft-0.2-animate-param.svg3dx",
+        "draft-0.2-animate-transform.svg3dx",
+        "draft-0.2-color.svg3dx",
+        "draft-0.2-cone.svg3dx",
+        "draft-0.2-cylinder.svg3dx",
+        "draft-0.2-sector-cylinder.svg3dx",
+        "draft-0.2-sphere.svg3dx",
+        "draft-0.2-torus.svg3dx",
+        "draft-0.2-prism.svg3dx",
+        "draft-0.2-pyramid.svg3dx",
+        "draft-0.2-wedge.svg3dx",
+        "draft-0.2-if.svg3dx",
+        "draft-0.2-loop-range.svg3dx",
+        "draft-0.2-loop-points.svg3dx",
+        "draft-0.2-transform-trs.svg3dx",
+        "draft-0.2-locator-groups.svg3dx",
+        "draft-0.2-metadata-oem-nozzle.svg3dx",
+        "draft-0.2-gltf.svg3dx",
+        "draft-0.2-gltf-if.svg3dx",
+    ];
+    let mut ran = 0;
+    for name in names {
+        let Some(text) = load_sample(name) else {
+            continue;
+        };
+        ran += 1;
+        let result = parse_and_evaluate(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(
+            result.warnings.is_empty(),
+            "{name} warnings: {:?}",
+            result.warnings
+        );
+        assert!(
+            !result.instructions.is_empty() || name.contains("animate"),
+            "{name}: expected geometry or animation-only document"
+        );
+        if name.contains("animate") {
+            assert!(
+                !result.animations.is_empty(),
+                "{name}: expected animations"
+            );
+        }
+    }
+    if ran == 0 {
+        eprintln!("skip: no remaining draft-0.2 samples found (set SVG3DX_ROOT)");
+    }
+}
+
+#[test]
+fn evaluate_gltf_packages() {
+    let packages = [
+        "draft-0.2-gltf.svg3dxz",
+        "draft-0.2-gltf-if.svg3dxz",
+    ];
+    let mut ran = 0;
+    for name in packages {
+        let path = svg3dx_root().join("samples/draft-0.2").join(name);
+        if !path.is_file() {
+            eprintln!("skip: sample not found at {}", path.display());
+            continue;
+        }
+        ran += 1;
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("read {name}: {e}"));
+        let package = open_svg3dxz(&bytes).unwrap_or_else(|e| panic!("open {name}: {e}"));
+        assert!(
+            !package.assets.is_empty(),
+            "{name}: expected glTF sidecar assets"
+        );
+        let result = parse_and_evaluate(&package.main_xml)
+            .unwrap_or_else(|e| panic!("evaluate {name}: {e}"));
+        assert!(
+            result.warnings.is_empty(),
+            "{name} warnings: {:?}",
+            result.warnings
+        );
+        assert!(
+            !result.instructions.is_empty(),
+            "{name}: expected geometry"
+        );
+    }
+    if ran == 0 {
+        eprintln!("skip: no glTF packages found (set SVG3DX_ROOT)");
+    }
 }

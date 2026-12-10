@@ -13,7 +13,6 @@ node_modules/
 dist/
 pkg/
 cpp/build/
-pkg/
 .DS_Store
 *.log
 bindings/

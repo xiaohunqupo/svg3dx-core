@@ -48,10 +48,12 @@ pub fn optimize_xml_js(
 }
 
 /// Parse then serialize (pretty DOM round-trip) without optimize.
+/// Returns JSON `{"xml":"..."}` (same shape as the C ABI `svg3dx_serialize_xml`).
 #[wasm_bindgen(js_name = serializeXml)]
 pub fn serialize_xml_js(input: &str) -> Result<String, JsValue> {
     let doc = svg3dx_core::parse_xml(input).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    Ok(serialize_xml(&doc))
+    let payload = serde_json::json!({ "xml": serialize_xml(&doc) });
+    serde_json::to_string(&payload).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 #[wasm_bindgen]
@@ -475,7 +477,7 @@ fn parse_params_json(params_json: &str) -> Result<HashMap<String, Value>, JsValu
         .map_err(|e| JsValue::from_str(&format!("params JSON: {e}")))?;
     let mut external = HashMap::new();
     for (k, v) in map {
-        external.insert(k, json_to_value(v));
+        external.insert(k, Value::from_json(v));
     }
     Ok(external)
 }
@@ -485,20 +487,4 @@ fn parse_string_array_json(json: Option<&str>) -> Result<Vec<String>, JsValue> {
         return Ok(Vec::new());
     };
     serde_json::from_str(raw).map_err(|e| JsValue::from_str(&format!("extra_defs JSON: {e}")))
-}
-
-fn json_to_value(v: serde_json::Value) -> Value {
-    match v {
-        serde_json::Value::Number(n) => Value::Number(n.as_f64().unwrap_or(0.0)),
-        serde_json::Value::Bool(b) => Value::Bool(b),
-        serde_json::Value::String(s) => Value::parse_literal(&s),
-        serde_json::Value::Array(arr) => {
-            let nums: Option<Vec<f64>> = arr.iter().map(|x| x.as_f64()).collect();
-            match nums {
-                Some(v) => Value::Vector(v),
-                None => Value::String(serde_json::Value::Array(arr).to_string()),
-            }
-        }
-        other => Value::parse_literal(&other.to_string()),
-    }
 }

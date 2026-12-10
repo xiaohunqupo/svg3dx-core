@@ -64,6 +64,9 @@ jobs:
       - name: cargo test (svg3dx-core)
         run: cargo test -p svg3dx-core
 
+      - name: cargo test (svg3dx-ffi-c)
+        run: cargo test -p svg3dx-ffi-c
+
       - name: cargo build C ABI (svg3dx-ffi-c)
         run: cargo build -p svg3dx-ffi-c --release
 
