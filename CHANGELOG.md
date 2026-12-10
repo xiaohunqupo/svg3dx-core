@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-10
+
+### Fixed
+
+- `prism` known attrs in draft 0.2 are `sides` / `radius` / `height` (was incorrectly `points` / `height`)
+
 ## [0.2.8] - 2026-12-10
 
 ### Changed
@@ -93,6 +99,7 @@ Aligned with svg3dx draft 0.2. Draft 0.1 was never released; a 0.1 document is s
 
 - `<s3dx:exp>` parameter overrides. Expressions are written on primitive attributes (`var(--*)`, `calc(...)`). A leftover `<s3dx:exp>` node is ignored like any other unrecognized node.
 
+[0.2.9]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.5...v0.2.6
