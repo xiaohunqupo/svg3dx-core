@@ -27,7 +27,7 @@ fn known_attrs_0_2(kind: PrimitiveKind) -> &'static [&'static str] {
         PrimitiveKind::Cone => &["bottomDiameter", "topDiameter", "height"],
         PrimitiveKind::Wedge => &["length", "width", "height", "topLength"],
         PrimitiveKind::Pyramid => &["length", "width", "height", "topLength", "topWidth"],
-        PrimitiveKind::Prism => &["points", "height"],
+        PrimitiveKind::Prism => &["sides", "radius", "height"],
         PrimitiveKind::SectorCylinder => &["diameter", "height", "angle"],
         PrimitiveKind::Line => &["form", "length", "from", "to"],
         PrimitiveKind::Arc => &[
