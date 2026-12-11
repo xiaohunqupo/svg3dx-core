@@ -9,9 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-11
+
 ### Added
 
 - C ABI parity with WASM session/write helpers: `svg3dx_parse_with_options`, `svg3dx_session_open_with`, clear/retain/extra-defs/declared-params, progressive open/reload batch APIs, `svg3dx_optimize_xml` / `svg3dx_serialize_xml`
+- Group-scoped custom-property overrides: `DocumentSession::replace_scoped_params` / `set_scoped_params`; WASM `replaceScopedParams` / `setScopedParams`
+- `loft` known attr `path` (path child forwarded into construct params)
 - `<s3dx:animate>` on `<g>` accepts class-rule direct literals (spec §10.2), not only inline `style`
 - `Value::from_json` for shared FFI JSON → `Value` conversion
 
@@ -28,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - CI / release script also run `cargo test -p svg3dx-ffi-c`
 - WASM `serializeXml` now returns JSON `{"xml":"..."}` to match C `svg3dx_serialize_xml`
+- `sweep` drops non-normative `orient` (warns; use parallel transport or `refDir`)
 
 ## [0.2.9] - 2026-12-10
 
@@ -122,6 +127,7 @@ Aligned with svg3dx draft 0.2. Draft 0.1 was never released; a 0.1 document is s
 
 - `<s3dx:exp>` parameter overrides. Expressions are written on primitive attributes (`var(--*)`, `calc(...)`). A leftover `<s3dx:exp>` node is ignored like any other unrecognized node.
 
+[0.2.10]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.6...v0.2.7
