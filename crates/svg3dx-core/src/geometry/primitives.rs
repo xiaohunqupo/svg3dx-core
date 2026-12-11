@@ -44,9 +44,8 @@ fn known_attrs_0_2(kind: PrimitiveKind) -> &'static [&'static str] {
         PrimitiveKind::Path => &["form", "points", "segments"],
         PrimitiveKind::Extrude => &["dir", "length", "section"],
         PrimitiveKind::Revolve => &["angle", "solid", "section"],
-        PrimitiveKind::Loft => &["solid", "blend", "sections"],
+        PrimitiveKind::Loft => &["solid", "blend", "sections", "path"],
         PrimitiveKind::Sweep => &[
-            "orient",
             "refDir",
             "solid",
             "outerCorner",

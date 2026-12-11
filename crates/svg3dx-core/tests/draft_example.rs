@@ -104,6 +104,7 @@ fn evaluate_curve_and_construct_samples() {
         ("draft-0.2-extrude.svg3dx", &[PrimitiveKind::Extrude]),
         ("draft-0.2-revolve.svg3dx", &[PrimitiveKind::Revolve]),
         ("draft-0.2-loft.svg3dx", &[PrimitiveKind::Loft]),
+        ("draft-0.2-loft-path.svg3dx", &[PrimitiveKind::Loft]),
         ("draft-0.2-sweep.svg3dx", &[PrimitiveKind::Sweep]),
         ("draft-0.2-pipe.svg3dx", &[PrimitiveKind::Pipe]),
     ];
@@ -138,8 +139,9 @@ fn evaluate_curve_and_construct_samples() {
             name,
             &"draft-0.2-path.svg3dx"
                 | &"draft-0.2-curves.svg3dx"
-                | &"draft-0.2-sweep.svg3dx"
+                |             &"draft-0.2-sweep.svg3dx"
                 | &"draft-0.2-pipe.svg3dx"
+                | &"draft-0.2-loft-path.svg3dx"
         ) {
             let json = svg3dx_core::to_json(&result).unwrap();
             assert!(

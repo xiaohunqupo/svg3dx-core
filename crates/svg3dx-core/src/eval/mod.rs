@@ -1918,8 +1918,17 @@ fn collect_construct_children(
                     sections.len()
                 ));
             }
+            if let Some(path) = path_from_child {
+                params.insert("path".into(), path);
+            }
         }
         PrimitiveKind::Sweep => {
+            if params.shift_remove("orient").is_some() {
+                warnings.push(
+                    "s3dx:sweep ignores non-normative orient — use parallel transport or refDir"
+                        .into(),
+                );
+            }
             if sections.len() == 1 {
                 params.insert("section".into(), sections.remove(0));
             } else if sections.is_empty() {
