@@ -126,16 +126,18 @@ fn compare_nodes(old: &GeometryInstruction, new: &GeometryInstruction) -> Option
                 kind: k0,
                 params: p0,
                 transform: t0,
+                id: id0,
                 ..
             },
             Primitive {
                 kind: k1,
                 params: p1,
                 transform: t1,
+                id: id1,
                 ..
             },
         ) => {
-            if k0 != k1 {
+            if k0 != k1 || id0 != id1 {
                 fields.structure = true;
             }
             if p0 != p1 {
@@ -245,6 +247,7 @@ mod tests {
         m.m[9] = tx;
         GeometryInstruction::Primitive {
             node_id: id.into(),
+            id: None,
             kind: PrimitiveKind::Box,
             params: IndexMap::new(),
             styles: IndexMap::new(),

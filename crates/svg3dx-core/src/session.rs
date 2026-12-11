@@ -39,6 +39,8 @@ pub struct DocumentSession {
     source: String,
     doc: Document,
     external: HashMap<String, Value>,
+    /// Group-scoped custom-property overrides (`id` → bare name → value).
+    scoped: HashMap<String, HashMap<String, Value>>,
     model: Option<String>,
     retain_inactive: bool,
     extra_defs: Vec<String>,
@@ -59,6 +61,7 @@ impl DocumentSession {
             source: input.to_string(),
             doc,
             external: normalize_param_map(params),
+            scoped: HashMap::new(),
             model,
             retain_inactive: false,
             extra_defs: Vec::new(),
@@ -128,6 +131,7 @@ impl DocumentSession {
             &self.doc,
             EvalOptions {
                 external: self.external.clone(),
+                scoped: self.scoped.clone(),
                 model: self.model.clone(),
                 retain_inactive: self.retain_inactive,
                 extra_defs: self.extra_defs.clone(),
@@ -265,6 +269,21 @@ impl DocumentSession {
         self.evaluate_internal(changed, false)
     }
 
+    /// Replace group-scoped custom-property overrides (no re-eval).
+    /// Call `set_params` / `evaluate` afterward to apply.
+    pub fn replace_scoped_params(&mut self, scoped: HashMap<String, HashMap<String, Value>>) {
+        self.scoped = normalize_scoped_map(scoped);
+    }
+
+    /// Replace group-scoped overrides and re-evaluate.
+    pub fn set_scoped_params(
+        &mut self,
+        scoped: HashMap<String, HashMap<String, Value>>,
+    ) -> Result<UpdateResult> {
+        self.scoped = normalize_scoped_map(scoped);
+        self.evaluate_internal(Vec::new(), false)
+    }
+
     /// Merge external parameters (overwrite keys) and re-evaluate.
     /// Keys outside the `:root` direct-literal whitelist are ignored (evaluation warnings).
     pub fn patch_params(&mut self, patch: HashMap<String, Value>) -> Result<UpdateResult> {
@@ -371,6 +390,7 @@ impl DocumentSession {
             &self.doc,
             EvalOptions {
                 external: self.external.clone(),
+                scoped: self.scoped.clone(),
                 model: self.model.clone(),
                 retain_inactive: self.retain_inactive,
                 extra_defs: self.extra_defs.clone(),
@@ -431,6 +451,16 @@ fn normalize_param_map(params: HashMap<String, Value>) -> HashMap<String, Value>
     params
         .into_iter()
         .map(|(k, v)| (normalize_param_key(&k), v))
+        .collect()
+}
+
+fn normalize_scoped_map(
+    scoped: HashMap<String, HashMap<String, Value>>,
+) -> HashMap<String, HashMap<String, Value>> {
+    scoped
+        .into_iter()
+        .filter(|(id, _)| !id.is_empty())
+        .map(|(id, props)| (id, normalize_param_map(props)))
         .collect()
 }
 

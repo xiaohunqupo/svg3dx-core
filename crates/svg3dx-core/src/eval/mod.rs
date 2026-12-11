@@ -23,6 +23,9 @@ use crate::parser::{Document, Element, Namespace, Node as DomNode};
 
 pub struct EvalOptions {
     pub external: HashMap<String, Value>,
+    /// Group-scoped custom-property overrides (`group_id` → bare name → value).
+    /// Applied as inline style when evaluating the matching element `id`.
+    pub scoped: HashMap<String, HashMap<String, Value>>,
     /// Override active model by id (external `model=...`).
     pub model: Option<String>,
     /// Keep skipped `if` / `if-not` groups marked `inactive` (default false).
@@ -37,6 +40,7 @@ impl Default for EvalOptions {
     fn default() -> Self {
         Self {
             external: HashMap::new(),
+            scoped: HashMap::new(),
             model: None,
             retain_inactive: false,
             extra_defs: Vec::new(),
@@ -144,6 +148,7 @@ impl ProgressiveEvalState {
             ));
         }
         scope.set_external(external);
+        scope.set_scoped(opts.scoped);
 
         let mut class_map = HashMap::new();
         for (class, props) in &doc.class_rules {
@@ -1037,7 +1042,14 @@ pub fn resolve_host_attr(
 
 fn push_element_scope(scope: &mut ParamScope, el: &Element) {
     let classes = el.classes();
-    let inline = parse_inline_styles(el.attr("style").unwrap_or(""));
+    let mut inline = parse_inline_styles(el.attr("style").unwrap_or(""));
+    if let Some(id) = el.id() {
+        if let Some(over) = scope.scoped_for(id) {
+            for (k, v) in over {
+                inline.insert(format!("--{k}"), v.clone());
+            }
+        }
+    }
     let presentation = presentation_styles(el);
     scope.push_node(classes, inline, presentation);
 }
@@ -1702,6 +1714,7 @@ fn eval_primitive(
 
     vec![GeometryInstruction::Primitive {
         node_id,
+        id: el.id().map(|s| s.to_string()),
         kind,
         params,
         styles,

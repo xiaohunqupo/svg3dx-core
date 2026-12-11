@@ -201,6 +201,7 @@ fn build_eval_options(
         model: model_id,
         retain_inactive,
         extra_defs,
+        ..EvalOptions::default()
     })
 }
 

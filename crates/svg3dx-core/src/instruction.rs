@@ -144,6 +144,9 @@ pub struct ModelUse {
 pub enum GeometryInstruction {
     Primitive {
         node_id: String,
+        /// XML `id` when present (animateTransform / pick targets).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
         kind: PrimitiveKind,
         params: IndexMap<String, Value>,
         /// Resolved CSS at this node (`--D`, `fill`, …).

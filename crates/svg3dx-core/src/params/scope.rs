@@ -7,6 +7,9 @@ use std::collections::HashMap;
 pub struct ParamScope {
     /// Highest priority: host-injected external params (bare names, e.g. `D`).
     external: HashMap<String, Value>,
+    /// Group-scoped animation / host overrides: element `id` → bare name → value.
+    /// Merged into that element's inline style when its scope is pushed.
+    scoped: HashMap<String, HashMap<String, Value>>,
     /// Stack of local frames (innermost last). Used for loop vars.
     frames: Vec<IndexMap<String, Value>>,
     /// Class-rule style properties: class → (CSS name → value), e.g. `--D`, `fill`.
@@ -36,6 +39,25 @@ impl ParamScope {
             .collect();
     }
 
+    pub fn set_scoped(&mut self, scoped: HashMap<String, HashMap<String, Value>>) {
+        self.scoped = scoped
+            .into_iter()
+            .map(|(id, props)| {
+                (
+                    id,
+                    props
+                        .into_iter()
+                        .map(|(k, v)| (bare_param_key(&k), v))
+                        .collect(),
+                )
+            })
+            .collect();
+    }
+
+    pub fn scoped_for(&self, id: &str) -> Option<&HashMap<String, Value>> {
+        self.scoped.get(id)
+    }
+
     pub fn set_class_rules(&mut self, rules: HashMap<String, IndexMap<String, Value>>) {
         self.class_rules = rules;
     }
@@ -45,6 +67,7 @@ impl ParamScope {
     pub fn clone_params_only(&self) -> Self {
         Self {
             external: self.external.clone(),
+            scoped: self.scoped.clone(),
             frames: Vec::new(),
             class_rules: self.class_rules.clone(),
             chain: Vec::new(),

@@ -91,6 +91,7 @@ pub fn parse_svg3dx_with_params(
             model,
             retain_inactive: retain_inactive.unwrap_or(false),
             extra_defs,
+            ..EvalOptions::default()
         },
     )
     .map_err(|e| JsValue::from_str(&e.to_string()))?;
@@ -271,6 +272,26 @@ impl Svg3dxSession {
         let update = self
             .inner
             .patch_params(params)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        self.store_update(update)
+    }
+
+    /// Store group-scoped custom-property overrides without re-evaluating.
+    /// Pass a JSON object: `{ "groupId": { "yaw": 45 } }`.
+    #[wasm_bindgen(js_name = replaceScopedParams)]
+    pub fn replace_scoped_params(&mut self, scoped_json: &str) -> Result<(), JsValue> {
+        let scoped = parse_scoped_params_json(scoped_json)?;
+        self.inner.replace_scoped_params(scoped);
+        Ok(())
+    }
+
+    /// Replace group-scoped overrides and re-evaluate.
+    #[wasm_bindgen(js_name = setScopedParams)]
+    pub fn set_scoped_params(&mut self, scoped_json: &str) -> Result<JsValue, JsValue> {
+        let scoped = parse_scoped_params_json(scoped_json)?;
+        let update = self
+            .inner
+            .set_scoped_params(scoped)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         self.store_update(update)
     }
@@ -480,6 +501,26 @@ fn parse_params_json(params_json: &str) -> Result<HashMap<String, Value>, JsValu
         external.insert(k, Value::from_json(v));
     }
     Ok(external)
+}
+
+fn parse_scoped_params_json(
+    scoped_json: &str,
+) -> Result<HashMap<String, HashMap<String, Value>>, JsValue> {
+    if scoped_json.trim().is_empty() {
+        return Ok(HashMap::new());
+    }
+    let map: HashMap<String, HashMap<String, serde_json::Value>> =
+        serde_json::from_str(scoped_json)
+            .map_err(|e| JsValue::from_str(&format!("scoped params JSON: {e}")))?;
+    let mut out = HashMap::new();
+    for (id, props) in map {
+        let mut inner = HashMap::new();
+        for (k, v) in props {
+            inner.insert(k, Value::from_json(v));
+        }
+        out.insert(id, inner);
+    }
+    Ok(out)
 }
 
 fn parse_string_array_json(json: Option<&str>) -> Result<Vec<String>, JsValue> {
