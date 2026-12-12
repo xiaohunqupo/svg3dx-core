@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-12
+
+### Changed
+
+- Bump `roxmltree` to 0.21 and refresh transitive crates within semver
+
 ## [0.2.10] - 2026-12-11
 
 ### Added
@@ -127,6 +133,7 @@ Aligned with svg3dx draft 0.2. Draft 0.1 was never released; a 0.1 document is s
 
 - `<s3dx:exp>` parameter overrides. Expressions are written on primitive attributes (`var(--*)`, `calc(...)`). A leftover `<s3dx:exp>` node is ignored like any other unrecognized node.
 
+[0.2.11]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.7...v0.2.8
