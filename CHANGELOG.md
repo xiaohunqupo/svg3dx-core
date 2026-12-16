@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.12] - 2026-12-16
+
+### Added
+
+- Nested `<s3dx:svg3dx>` recipe evaluation: `GeometryInstruction::Svg3dxRef`, `EvaluationResult::nested`, `NestCtx` / `eval_svg3dx_ref`, and progressive-eval lifecycle for root-owned nested documents
+- `DocumentSession` nested document sources and nested animation sampling (external + group-scoped params)
+- WASM FFI for nested documents and nested animation params
+
+### Changed
+
+- Diff comparison covers the new `Svg3dxRef` instruction variant
+
 ## [0.2.11] - 2026-12-12
 
 ### Changed
@@ -133,6 +145,7 @@ Aligned with svg3dx draft 0.2. Draft 0.1 was never released; a 0.1 document is s
 
 - `<s3dx:exp>` parameter overrides. Expressions are written on primitive attributes (`var(--*)`, `calc(...)`). A leftover `<s3dx:exp>` node is ignored like any other unrecognized node.
 
+[0.2.12]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.11...v0.2.12
 [0.2.11]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/xiaohunqupo/svg3dx-core/compare/v0.2.8...v0.2.9
