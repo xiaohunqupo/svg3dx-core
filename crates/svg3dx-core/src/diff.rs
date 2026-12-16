@@ -195,6 +195,29 @@ fn compare_nodes(old: &GeometryInstruction, new: &GeometryInstruction) -> Option
             }
         }
         (
+            Svg3dxRef {
+                href: h0,
+                model: m0,
+                nested_key: k0,
+                transform: t0,
+                ..
+            },
+            Svg3dxRef {
+                href: h1,
+                model: m1,
+                nested_key: k1,
+                transform: t1,
+                ..
+            },
+        ) => {
+            if h0 != h1 || m0 != m1 || k0 != k1 {
+                fields.structure = true;
+            }
+            if t0 != t1 {
+                fields.transform = true;
+            }
+        }
+        (
             Group {
                 id: i0,
                 children: c0,

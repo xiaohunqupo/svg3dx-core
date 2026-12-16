@@ -21,6 +21,10 @@ pub struct EvaluationResult {
     /// SMIL-shaped animation descriptors (draft 0.2 §10). Host clock samples these.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub animations: Vec<AnimationDesc>,
+    /// Nested `<s3dx:svg3dx>` evaluation results keyed by fingerprint (`href|model|params`).
+    /// Parent instruction tree holds opaque [`GeometryInstruction::Svg3dxRef`] leaves only.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    pub nested: IndexMap<String, EvaluationResult>,
 }
 
 /// Custom material from `<s3dx:material>` (metallic-roughness + physical scalars, draft 0.2 §8).
@@ -168,6 +172,18 @@ pub enum GeometryInstruction {
         styles: IndexMap<String, Value>,
         transform: Mat4x3,
     },
+    /// Nested recipe reference (`<s3dx:svg3dx>`). Opaque in the parent tree (no children).
+    /// Geometry lives in [`EvaluationResult::nested`] under `nested_key`.
+    Svg3dxRef {
+        node_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        href: String,
+        model: String,
+        nested_key: String,
+        styles: IndexMap<String, Value>,
+        transform: Mat4x3,
+    },
     /// A named group expanded in-place (used when emitting defs content).
     /// Also wraps `s3dx:if` / `s3dx:if-not` and `s3dx:loop-*` so each element
     /// keeps one child slot (stable treePath). Skipped branches set `inactive`
@@ -190,6 +206,7 @@ impl GeometryInstruction {
             Self::Primitive { node_id, .. }
             | Self::BoolOp { node_id, .. }
             | Self::Instance { node_id, .. }
+            | Self::Svg3dxRef { node_id, .. }
             | Self::Group { node_id, .. } => node_id,
         }
     }
@@ -204,6 +221,7 @@ impl GeometryInstruction {
             Self::Primitive { styles, .. }
             | Self::BoolOp { styles, .. }
             | Self::Instance { styles, .. }
+            | Self::Svg3dxRef { styles, .. }
             | Self::Group { styles, .. } => styles,
         }
     }
@@ -213,6 +231,7 @@ impl GeometryInstruction {
             Self::Primitive { transform, .. }
             | Self::BoolOp { transform, .. }
             | Self::Instance { transform, .. }
+            | Self::Svg3dxRef { transform, .. }
             | Self::Group { transform, .. } => Some(transform),
         }
     }
@@ -227,7 +246,9 @@ impl GeometryInstruction {
     /// Prefix every `node_id` in this subtree (used when instantiating via `<s3dx:use>`).
     pub fn prefix_node_ids(&mut self, prefix: &str) {
         match self {
-            Self::Primitive { node_id, .. } | Self::Instance { node_id, .. } => {
+            Self::Primitive { node_id, .. }
+            | Self::Instance { node_id, .. }
+            | Self::Svg3dxRef { node_id, .. } => {
                 *node_id = format!("{prefix}/{node_id}");
             }
             Self::BoolOp {

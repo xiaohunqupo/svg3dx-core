@@ -74,6 +74,8 @@ pub fn parse_svg3dx_json(input: &str) -> Result<String, JsValue> {
 /// `model` optionally selects `<s3dx:model id="...">`.
 /// `retain_inactive` keeps skipped if/if-not branches (default false).
 /// `extra_defs_json` is a JSON string array of extra named defs group ids.
+/// `nested_documents_json` is a JSON object of root-relative path → recipe XML
+/// for `<s3dx:svg3dx>` evaluation.
 #[wasm_bindgen]
 pub fn parse_svg3dx_with_params(
     input: &str,
@@ -81,9 +83,11 @@ pub fn parse_svg3dx_with_params(
     model: Option<String>,
     retain_inactive: Option<bool>,
     extra_defs_json: Option<String>,
+    nested_documents_json: Option<String>,
 ) -> Result<JsValue, JsValue> {
     let external = parse_params_json(params_json)?;
     let extra_defs = parse_string_array_json(extra_defs_json.as_deref())?;
+    let nested_documents = parse_string_map_json(nested_documents_json.as_deref())?;
     let result = parse_and_evaluate_with(
         input,
         EvalOptions {
@@ -91,6 +95,7 @@ pub fn parse_svg3dx_with_params(
             model,
             retain_inactive: retain_inactive.unwrap_or(false),
             extra_defs,
+            nested_documents,
             ..EvalOptions::default()
         },
     )
@@ -134,6 +139,8 @@ impl Svg3dxSession {
 
     /// Parse and begin progressive evaluation. Call `nextBatch` until `phase === "done"`,
     /// then `finishProgressive`.
+    /// `nested_documents_json` is optional `{ "parts/child.svg3dx": "<svg…>" }` for
+    /// `<s3dx:svg3dx>` hosts.
     #[wasm_bindgen(js_name = beginOpenProgressive)]
     pub fn begin_open_progressive(
         input: &str,
@@ -141,21 +148,33 @@ impl Svg3dxSession {
         model: Option<String>,
         retain_inactive: Option<bool>,
         extra_defs_json: Option<String>,
+        nested_documents_json: Option<String>,
     ) -> Result<Svg3dxSession, JsValue> {
         let params = parse_params_json(params_json)?;
         let extra_defs = parse_string_array_json(extra_defs_json.as_deref())?;
-        let inner = DocumentSession::begin_open_progressive_with(
+        let nested_documents = parse_string_map_json(nested_documents_json.as_deref())?;
+        let inner = DocumentSession::begin_open_progressive_full(
             input,
             params,
             model,
             retain_inactive.unwrap_or(false),
             extra_defs,
+            nested_documents,
         )
         .map_err(|e| JsValue::from_str(&e.to_string()))?;
         Ok(Self {
             inner,
             last_update: None,
         })
+    }
+
+    /// Replace the nested recipe map (`path → XML`). Does not re-evaluate;
+    /// call `beginReloadProgressive` / `evaluate` afterward when geometry must refresh.
+    #[wasm_bindgen(js_name = setNestedDocuments)]
+    pub fn set_nested_documents(&mut self, docs_json: &str) -> Result<(), JsValue> {
+        let docs = parse_string_map_json(Some(docs_json))?;
+        self.inner.set_nested_documents(docs);
+        Ok(())
     }
 
     /// Models for the in-flight progressive evaluation (empty array if idle).
@@ -282,6 +301,21 @@ impl Svg3dxSession {
     pub fn replace_scoped_params(&mut self, scoped_json: &str) -> Result<(), JsValue> {
         let scoped = parse_scoped_params_json(scoped_json)?;
         self.inner.replace_scoped_params(scoped);
+        Ok(())
+    }
+
+    /// Store nested-recipe animation samples without re-evaluating.
+    /// `external_json`: `{ "parts/child.svg3dx": { "H": 120 } }`
+    /// `scoped_json`: `{ "parts/child.svg3dx": { "groupId": { "yaw": 45 } } }`
+    #[wasm_bindgen(js_name = replaceNestedAnimParams)]
+    pub fn replace_nested_anim_params(
+        &mut self,
+        external_json: &str,
+        scoped_json: &str,
+    ) -> Result<(), JsValue> {
+        let external = parse_nested_external_json(external_json)?;
+        let scoped = parse_nested_scoped_json(scoped_json)?;
+        self.inner.replace_nested_anim_params(external, scoped);
         Ok(())
     }
 
@@ -528,4 +562,57 @@ fn parse_string_array_json(json: Option<&str>) -> Result<Vec<String>, JsValue> {
         return Ok(Vec::new());
     };
     serde_json::from_str(raw).map_err(|e| JsValue::from_str(&format!("extra_defs JSON: {e}")))
+}
+
+fn parse_string_map_json(json: Option<&str>) -> Result<HashMap<String, String>, JsValue> {
+    let Some(raw) = json.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(HashMap::new());
+    };
+    serde_json::from_str(raw)
+        .map_err(|e| JsValue::from_str(&format!("nested_documents JSON: {e}")))
+}
+
+fn parse_nested_external_json(
+    json: &str,
+) -> Result<HashMap<String, HashMap<String, Value>>, JsValue> {
+    let trimmed = json.trim();
+    if trimmed.is_empty() || trimmed == "{}" {
+        return Ok(HashMap::new());
+    }
+    let map: HashMap<String, HashMap<String, serde_json::Value>> = serde_json::from_str(trimmed)
+        .map_err(|e| JsValue::from_str(&format!("nested anim external JSON: {e}")))?;
+    let mut out = HashMap::new();
+    for (url, props) in map {
+        let mut inner = HashMap::new();
+        for (k, v) in props {
+            inner.insert(k, Value::from_json(v));
+        }
+        out.insert(url, inner);
+    }
+    Ok(out)
+}
+
+fn parse_nested_scoped_json(
+    json: &str,
+) -> Result<HashMap<String, HashMap<String, HashMap<String, Value>>>, JsValue> {
+    let trimmed = json.trim();
+    if trimmed.is_empty() || trimmed == "{}" {
+        return Ok(HashMap::new());
+    }
+    let map: HashMap<String, HashMap<String, HashMap<String, serde_json::Value>>> =
+        serde_json::from_str(trimmed)
+            .map_err(|e| JsValue::from_str(&format!("nested anim scoped JSON: {e}")))?;
+    let mut out = HashMap::new();
+    for (url, groups) in map {
+        let mut group_map = HashMap::new();
+        for (gid, props) in groups {
+            let mut inner = HashMap::new();
+            for (k, v) in props {
+                inner.insert(k, Value::from_json(v));
+            }
+            group_map.insert(gid, inner);
+        }
+        out.insert(url, group_map);
+    }
+    Ok(out)
 }

@@ -44,6 +44,12 @@ pub struct DocumentSession {
     model: Option<String>,
     retain_inactive: bool,
     extra_defs: Vec<String>,
+    /// Root-relative nested recipe XML map for `<s3dx:svg3dx>`.
+    nested_documents: HashMap<String, String>,
+    /// Host animation samples for nested recipes (`url` → bare name → value).
+    nested_external: HashMap<String, HashMap<String, Value>>,
+    /// Group-scoped animation samples per nested recipe URL.
+    nested_scoped: HashMap<String, HashMap<String, HashMap<String, Value>>>,
     last: Option<EvaluationResult>,
     revision: u64,
     /// In-flight progressive evaluate after parse/reload (None when idle).
@@ -65,10 +71,29 @@ impl DocumentSession {
             model,
             retain_inactive: false,
             extra_defs: Vec::new(),
+            nested_documents: HashMap::new(),
+            nested_external: HashMap::new(),
+            nested_scoped: HashMap::new(),
             last: None,
             revision: 0,
             progressive: None,
         }
+    }
+
+    /// Provide nested recipe sources (root-relative path → XML text).
+    pub fn set_nested_documents(&mut self, docs: HashMap<String, String>) {
+        self.nested_documents = docs;
+    }
+
+    /// Store nested-recipe animation samples without re-evaluating.
+    /// Call `set_params` / `evaluate` afterward. Instance `params` still win.
+    pub fn replace_nested_anim_params(
+        &mut self,
+        external: HashMap<String, HashMap<String, Value>>,
+        scoped: HashMap<String, HashMap<String, HashMap<String, Value>>>,
+    ) {
+        self.nested_external = normalize_nested_external(external);
+        self.nested_scoped = normalize_nested_scoped(scoped);
     }
 
     /// Parse and evaluate. First update lists every node as Added.
@@ -108,10 +133,30 @@ impl DocumentSession {
         retain_inactive: bool,
         extra_defs: Vec<String>,
     ) -> Result<Self> {
+        Self::begin_open_progressive_full(
+            input,
+            params,
+            model,
+            retain_inactive,
+            extra_defs,
+            HashMap::new(),
+        )
+    }
+
+    /// Progressive open with an optional nested recipe map for `<s3dx:svg3dx>`.
+    pub fn begin_open_progressive_full(
+        input: &str,
+        params: HashMap<String, Value>,
+        model: Option<String>,
+        retain_inactive: bool,
+        extra_defs: Vec<String>,
+        nested_documents: HashMap<String, String>,
+    ) -> Result<Self> {
         let doc = parse_xml(input)?;
         let mut session = Self::new_parsed(input, doc, params, model);
         session.retain_inactive = retain_inactive;
         session.extra_defs = extra_defs;
+        session.nested_documents = nested_documents;
         session.start_progressive()?;
         Ok(session)
     }
@@ -135,6 +180,9 @@ impl DocumentSession {
                 model: self.model.clone(),
                 retain_inactive: self.retain_inactive,
                 extra_defs: self.extra_defs.clone(),
+                nested_documents: self.nested_documents.clone(),
+                nested_external: self.nested_external.clone(),
+                nested_scoped: self.nested_scoped.clone(),
             },
         )?;
         self.progressive = Some(state);
@@ -275,6 +323,11 @@ impl DocumentSession {
         self.scoped = normalize_scoped_map(scoped);
     }
 
+    /// Nested animation sample maps currently stored on the session.
+    pub fn nested_anim_external(&self) -> &HashMap<String, HashMap<String, Value>> {
+        &self.nested_external
+    }
+
     /// Replace group-scoped overrides and re-evaluate.
     pub fn set_scoped_params(
         &mut self,
@@ -394,6 +447,9 @@ impl DocumentSession {
                 model: self.model.clone(),
                 retain_inactive: self.retain_inactive,
                 extra_defs: self.extra_defs.clone(),
+                nested_documents: self.nested_documents.clone(),
+                nested_external: self.nested_external.clone(),
+                nested_scoped: self.nested_scoped.clone(),
             },
         )?;
         self.commit_result(result, changed_params, force_all_added)
@@ -451,6 +507,26 @@ fn normalize_param_map(params: HashMap<String, Value>) -> HashMap<String, Value>
     params
         .into_iter()
         .map(|(k, v)| (normalize_param_key(&k), v))
+        .collect()
+}
+
+fn normalize_nested_external(
+    nested: HashMap<String, HashMap<String, Value>>,
+) -> HashMap<String, HashMap<String, Value>> {
+    nested
+        .into_iter()
+        .filter(|(url, _)| !url.trim().is_empty())
+        .map(|(url, params)| (url, normalize_param_map(params)))
+        .collect()
+}
+
+fn normalize_nested_scoped(
+    nested: HashMap<String, HashMap<String, HashMap<String, Value>>>,
+) -> HashMap<String, HashMap<String, HashMap<String, Value>>> {
+    nested
+        .into_iter()
+        .filter(|(url, _)| !url.trim().is_empty())
+        .map(|(url, scoped)| (url, normalize_scoped_map(scoped)))
         .collect()
 }
 

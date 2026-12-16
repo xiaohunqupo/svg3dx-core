@@ -1,7 +1,9 @@
 mod condition;
 mod loop_eval;
+mod nested;
 mod path;
 
+pub use nested::{NestCtx, parse_params_attr};
 pub use path::PathCtx;
 
 use indexmap::IndexMap;
@@ -34,6 +36,13 @@ pub struct EvalOptions {
     /// Extra named defs `<g>` ids to evaluate/emit beyond the active model's
     /// reachable set (on-demand preview). Empty by default.
     pub extra_defs: Vec<String>,
+    /// Root-relative path → nested recipe XML for `<s3dx:svg3dx>` (session asset map).
+    pub nested_documents: HashMap<String, String>,
+    /// Host animation samples for nested recipes (`url` → bare name → value).
+    /// Instance `params` still win over these keys (§3.2.7).
+    pub nested_external: HashMap<String, HashMap<String, Value>>,
+    /// Group-scoped animation samples per nested recipe URL.
+    pub nested_scoped: HashMap<String, HashMap<String, HashMap<String, Value>>>,
 }
 
 impl Default for EvalOptions {
@@ -44,6 +53,9 @@ impl Default for EvalOptions {
             model: None,
             retain_inactive: false,
             extra_defs: Vec::new(),
+            nested_documents: HashMap::new(),
+            nested_external: HashMap::new(),
+            nested_scoped: HashMap::new(),
         }
     }
 }
@@ -81,6 +93,8 @@ pub fn evaluate_document_progressive(
     opts: EvalOptions,
     mut on_batch: impl FnMut(EvalBatch) -> ControlFlow<()>,
 ) -> Result<EvaluationResult> {
+    // Nest context is owned by ProgressiveEvalState (enter in begin, exit in
+    // finalize/Drop) so session progressive opens also see `<s3dx:svg3dx>`.
     let mut state = ProgressiveEvalState::begin(doc, opts)?;
     loop {
         match state.next_batch(doc)? {
@@ -111,6 +125,10 @@ enum EmitUnit {
 /// Steppable evaluation for progressive hosts (parse once, `next_batch` per frame).
 pub struct ProgressiveEvalState {
     retain_inactive: bool,
+    /// True when this state created the thread-local [`NestCtx`] (must exit on finish/drop).
+    owns_nest: bool,
+    /// Set after nest context is exited so Drop is idempotent.
+    nest_exited: bool,
     scope: ParamScope,
     models: Vec<ModelDesc>,
     warnings: Vec<String>,
@@ -133,10 +151,34 @@ pub struct ProgressiveEvalState {
     result: Option<EvaluationResult>,
 }
 
+impl Drop for ProgressiveEvalState {
+    fn drop(&mut self) {
+        self.exit_nest_if_owned();
+    }
+}
+
 impl ProgressiveEvalState {
+    fn exit_nest_if_owned(&mut self) {
+        if self.owns_nest && !self.nest_exited {
+            nested::exit_nest_ctx();
+            self.nest_exited = true;
+        }
+    }
+
     pub fn begin(doc: &Document, opts: EvalOptions) -> Result<Self> {
         if !doc.svg3d {
             return Err(Error::Svg3dDisabled);
+        }
+
+        // Root progressive sessions own NestCtx; nested evaluate_document reuses it.
+        let owns_nest = nested::nest_ctx().is_none();
+        if owns_nest {
+            use std::cell::RefCell;
+            use std::rc::Rc;
+            let mut nest = nested::NestCtx::with_documents(opts.nested_documents.clone());
+            nest.nested_external = opts.nested_external.clone();
+            nest.nested_scoped = opts.nested_scoped.clone();
+            nested::enter_nest_ctx(Rc::new(RefCell::new(nest)));
         }
 
         let mut warnings = Vec::new();
@@ -207,6 +249,8 @@ impl ProgressiveEvalState {
 
         Ok(Self {
             retain_inactive: opts.retain_inactive,
+            owns_nest,
+            nest_exited: false,
             scope,
             models,
             warnings,
@@ -393,6 +437,16 @@ impl ProgressiveEvalState {
             .find(|m| m.active)
             .map(|m| m.id.clone())
             .or_else(|| self.models.first().map(|m| m.id.clone()));
+        let nested_map = nested::nest_ctx()
+            .map(|ctx| {
+                let mut c = ctx.borrow_mut();
+                if c.depth == 0 {
+                    std::mem::take(&mut c.nested_results)
+                } else {
+                    IndexMap::new()
+                }
+            })
+            .unwrap_or_default();
         let result = EvaluationResult {
             instructions: self.instructions.clone(),
             models: self.models.clone(),
@@ -401,9 +455,12 @@ impl ProgressiveEvalState {
             active_model,
             warnings: self.warnings.clone(),
             animations: self.animations.clone(),
+            nested: nested_map,
         };
         self.finished = true;
         self.result = Some(result.clone());
+        // Release NestCtx after nested results are harvested (Drop is idempotent).
+        self.exit_nest_if_owned();
         Ok(result)
     }
 }
@@ -529,7 +586,9 @@ fn strip_inactive_groups(inst: &mut GeometryInstruction) {
                 strip_inactive_groups(child);
             }
         }
-        GeometryInstruction::Primitive { .. } | GeometryInstruction::Instance { .. } => {}
+        GeometryInstruction::Primitive { .. }
+        | GeometryInstruction::Instance { .. }
+        | GeometryInstruction::Svg3dxRef { .. } => {}
     }
 }
 
@@ -1040,7 +1099,7 @@ pub fn resolve_host_attr(
     resolve_attr(raw, &scope)
 }
 
-fn push_element_scope(scope: &mut ParamScope, el: &Element) {
+pub(crate) fn push_element_scope(scope: &mut ParamScope, el: &Element) {
     let classes = el.classes();
     let mut inline = parse_inline_styles(el.attr("style").unwrap_or(""));
     if let Some(id) = el.id() {
@@ -1085,7 +1144,7 @@ fn parse_inline_styles(style: &str) -> IndexMap<String, Value> {
     out
 }
 
-fn parse_transform_attr(el: &Element, scope: &ParamScope, warnings: &mut Vec<String>) -> Mat4x3 {
+pub(crate) fn parse_transform_attr(el: &Element, scope: &ParamScope, warnings: &mut Vec<String>) -> Mat4x3 {
     let Some(raw) = el.s3dx_attr("transform") else {
         return Mat4x3::identity();
     };
@@ -1266,6 +1325,16 @@ fn eval_s3dx(
     }
     if el.name == "use" {
         return eval_use(el, doc, scope, parent_xf, world_xf, path, warnings, group_cache, visiting);
+    }
+    if el.name == "svg3dx" {
+        return nested::eval_svg3dx_ref(
+            el,
+            doc.s3dx_ns.as_str(),
+            scope,
+            parent_xf,
+            path,
+            warnings,
+        );
     }
     if matches!(
         el.name.as_str(),
