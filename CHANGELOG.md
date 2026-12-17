@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.13] - 2026-12-17
+
+### Fixed
+
+- `DocumentSession::reload` diffs against the previous evaluation instead of clearing `last` and forcing all-Added, so studio soft edits (transform / param text) can drive incremental scene updates without a full wipe
+
 ## [0.2.12] - 2026-12-16
 
 ### Added

@@ -134,11 +134,15 @@ fn loop_end_change_adds_and_removes_boxes() {
 
     let update = session.reload(&sample_svg("5")).unwrap();
     assert!(update.revision >= 2);
-    // reload treats as all Added
+    // Soft document reload diffs vs previous eval (not force all-Added).
     assert!(update
         .changes
         .iter()
-        .all(|c| c.kind == NodeChangeKind::Added));
+        .any(|c| c.kind == NodeChangeKind::Added));
+    assert!(update
+        .changes
+        .iter()
+        .any(|c| c.kind != NodeChangeKind::Added));
     let boxes_after = update
         .result
         .instructions
@@ -155,6 +159,40 @@ fn loop_end_change_adds_and_removes_boxes() {
         })
         .count();
     assert_eq!(boxes_after, 5);
+}
+
+#[test]
+fn reload_transform_only_emits_updated() {
+    let svg_a = r##"<svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
+          <defs>
+            <g id="body">
+              <s3dx:box length="10" width="10" height="10"
+                        s3dx:transform="matrix(1 0 0 0 1 0 0 0 1 0 0 0)"/>
+            </g>
+          </defs>
+          <s3dx:model id="m" mode="solid" active="true"><s3dx:use href="#body"/></s3dx:model>
+        </svg>"##;
+    let svg_b = r##"<svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
+          <defs>
+            <g id="body">
+              <s3dx:box length="10" width="10" height="10"
+                        s3dx:transform="matrix(1 0 0 0 1 0 0 0 1 50 0 0)"/>
+            </g>
+          </defs>
+          <s3dx:model id="m" mode="solid" active="true"><s3dx:use href="#body"/></s3dx:model>
+        </svg>"##;
+    let (mut session, _) = DocumentSession::open(svg_a).unwrap();
+    let update = session.reload(svg_b).unwrap();
+    let change = update
+        .changes
+        .iter()
+        .find(|c| c.kind == NodeChangeKind::Updated && c.fields.transform)
+        .expect("transform-only reload should emit Updated+transform");
+    assert!(!change.fields.params);
+    assert!(!change.fields.styles);
+    assert!(!change.fields.structure);
 }
 
 #[test]

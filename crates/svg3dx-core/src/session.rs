@@ -364,15 +364,16 @@ impl DocumentSession {
         self.evaluate_internal(Vec::new(), false)
     }
 
-    /// Re-parse document text (studio edits). Changes are all Added vs empty prev.
+    /// Re-parse document text (studio edits) and diff against the previous
+    /// evaluation when one exists. Keeps `last` so transform / param patches
+    /// can emit `Updated` instead of wiping the scene as all-Added.
     pub fn reload(&mut self, input: &str) -> Result<UpdateResult> {
         self.progressive = None;
         self.doc = parse_xml(input)?;
         self.source = input.to_string();
         let (kept, _) = filter_external_params(&self.doc, std::mem::take(&mut self.external));
         self.external = kept;
-        self.last = None;
-        self.evaluate_internal(Vec::new(), true)
+        self.evaluate_internal(Vec::new(), false)
     }
 
     /// Force re-evaluation with current params/model.
