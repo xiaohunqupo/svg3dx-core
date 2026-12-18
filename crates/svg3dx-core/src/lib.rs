@@ -718,6 +718,76 @@ mod tests {
     }
 
     #[test]
+    fn section_fill_rule_and_standalone() {
+        let svg = r##"
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
+          <defs>
+            <g id="g">
+              <s3dx:extrude dir="0 0 1" length="20">
+                <s3dx:section>
+                  <path d="M0 0 H100 V100 H0 Z M25 25 H75 V75 H25 Z"
+                        fill-rule="evenodd"/>
+                </s3dx:section>
+              </s3dx:extrude>
+              <s3dx:section id="face" fill="0.8 0.2 0.2 1">
+                <circle cx="0" cy="0" r="40"/>
+              </s3dx:section>
+            </g>
+          </defs>
+          <s3dx:model id="m" mode="solid" active="true">
+            <s3dx:use href="#g"/>
+          </s3dx:model>
+        </svg>"##;
+        let result = parse_and_evaluate(svg).unwrap();
+        assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+        use crate::instruction::{GeometryInstruction, PrimitiveKind};
+        let mut saw_extrude_rule = false;
+        let mut saw_standalone = false;
+        for i in flatten(&result.instructions[0]) {
+            match i {
+                GeometryInstruction::Primitive {
+                    kind: PrimitiveKind::Extrude,
+                    params,
+                    ..
+                } => {
+                    let section = params.get("section").and_then(|v| match v {
+                        Value::Map(m) => Some(m),
+                        _ => None,
+                    });
+                    let shapes = section
+                        .and_then(|s| s.get("shapes"))
+                        .and_then(|v| match v {
+                            Value::List(l) => l.first(),
+                            _ => None,
+                        })
+                        .and_then(|v| match v {
+                            Value::Map(m) => Some(m),
+                            _ => None,
+                        });
+                    let rule = shapes.and_then(|m| m.get("fill-rule")).and_then(|v| match v {
+                        Value::String(s) => Some(s.as_str()),
+                        _ => None,
+                    });
+                    assert_eq!(rule, Some("evenodd"));
+                    saw_extrude_rule = true;
+                }
+                GeometryInstruction::Primitive {
+                    kind: PrimitiveKind::Section,
+                    params,
+                    ..
+                } => {
+                    assert!(params.contains_key("shapes"), "{params:?}");
+                    saw_standalone = true;
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_extrude_rule, "extrude section should keep fill-rule");
+        assert!(saw_standalone, "standalone section should be a primitive");
+    }
+
+    #[test]
     fn materials_library_and_fill_styles() {
         let svg = r##"
         <svg xmlns="http://www.w3.org/2000/svg"

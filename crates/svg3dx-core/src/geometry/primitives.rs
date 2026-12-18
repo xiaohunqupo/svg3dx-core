@@ -68,6 +68,7 @@ fn known_attrs_0_2(kind: PrimitiveKind) -> &'static [&'static str] {
             "path",
         ],
         PrimitiveKind::Gltf => &["href"],
+        PrimitiveKind::Section => &["shapes"],
         PrimitiveKind::Other => &[],
     }
 }
@@ -150,11 +151,13 @@ fn known_attrs_0_1(kind: PrimitiveKind) -> &'static [&'static str] {
             "path",
         ],
         PrimitiveKind::Gltf => &["href"],
+        PrimitiveKind::Section => &["shapes"],
         PrimitiveKind::Other => &[],
     }
 }
 
 /// Attributes that are never geometry params (SVG / host / 3D transform / appearance).
+/// Note: `fill-rule` is intentionally not meta so SVG path shapes keep it for holes.
 pub fn is_meta_attr(name: &str) -> bool {
     matches!(
         name,

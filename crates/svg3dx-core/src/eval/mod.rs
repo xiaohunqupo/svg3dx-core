@@ -1336,9 +1336,12 @@ fn eval_s3dx(
             warnings,
         );
     }
+    if el.name == "section" {
+        return eval_standalone_section(el, doc, scope, parent_xf, path, warnings);
+    }
     if matches!(
         el.name.as_str(),
-        "model" | "section" | "materials" | "material" | "textures" | "texture"
+        "model" | "materials" | "material" | "textures" | "texture"
             | "animate" | "animateTransform"
     ) {
         return Vec::new();
@@ -1846,6 +1849,36 @@ fn inject_revolve_section_default(section: &mut IndexMap<String, Value>) {
     section.insert("transform".into(), Value::Map(xf_map));
 }
 
+/// Standalone `<s3dx:section>` under assembly → planar-face primitive.
+fn eval_standalone_section(
+    el: &Element,
+    doc: &Document,
+    scope: &mut ParamScope,
+    parent_xf: Mat4x3,
+    path: &mut PathCtx,
+    warnings: &mut Vec<String>,
+) -> Vec<GeometryInstruction> {
+    let draft_ns = doc.s3dx_ns.as_str();
+    let node_id = path.next(PrimitiveKind::Section.as_str());
+    push_element_scope(scope, el);
+    let local_xf = parse_transform_attr(el, scope, warnings);
+    let xf = local_xf.then(parent_xf);
+    let styles = scope.resolved_styles();
+    let mut section_map = eval_section(el, scope, warnings, draft_ns);
+    // Pose lives on the instruction transform (like box); drop nested transform.
+    section_map.shift_remove("transform");
+    let params = filter_params(draft_ns, PrimitiveKind::Section, section_map, warnings);
+    scope.pop_node();
+    vec![GeometryInstruction::Primitive {
+        node_id,
+        id: el.id().map(|s| s.to_string()),
+        kind: PrimitiveKind::Section,
+        params,
+        styles,
+        transform: xf,
+    }]
+}
+
 /// Evaluate `<s3dx:section>`: optional `s3dx:transform` + 2D SVG shapes (draft 0.2: pose via transform only).
 fn eval_section(
     el: &Element,
@@ -1885,6 +1918,7 @@ fn eval_section(
         }
         let mut shape = eval_child_attrs(child, scope, warnings, &[]);
         shape.insert("tag".into(), Value::String(child.name.clone()));
+        // fill-rule lives on the SVG path (SVG paint), not on s3dx:section.
         shapes.push(Value::Map(shape));
     }
     if shapes.is_empty() {

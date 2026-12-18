@@ -298,6 +298,8 @@ pub enum PrimitiveKind {
     Sweep,
     Pipe,
     Gltf,
+    /// Standalone planar face from `<s3dx:section>` under assembly.
+    Section,
     /// Unknown / future primitive; params preserved as-is.
     Other,
 }
@@ -326,6 +328,7 @@ impl PrimitiveKind {
             "sweep" => Self::Sweep,
             "pipe" => Self::Pipe,
             "gltf" => Self::Gltf,
+            "section" => Self::Section,
             _ => Self::Other,
         }
     }
@@ -350,6 +353,7 @@ impl PrimitiveKind {
             Self::Sweep => "sweep",
             Self::Pipe => "pipe",
             Self::Gltf => "gltf",
+            Self::Section => "section",
             Self::Other => "other",
         }
     }
