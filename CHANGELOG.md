@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.14] - 2026-12-18
+
+### Added
+
+- Standalone `<s3dx:section>` evaluates as a planar face primitive (`PrimitiveKind::Section`)
+- Section shapes preserve SVG `fill-rule` for downstream meshing / holes
+
 ## [0.2.13] - 2026-12-17
 
 ### Fixed
