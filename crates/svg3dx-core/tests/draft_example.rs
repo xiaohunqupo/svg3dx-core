@@ -355,6 +355,9 @@ fn evaluate_remaining_draft_0_2_samples_smoke() {
         "draft-0.2-metadata-oem-nozzle.svg3dx",
         "draft-0.2-gltf.svg3dx",
         "draft-0.2-gltf-if.svg3dx",
+        "draft-0.2-gltf-clip.svg3dx",
+        "draft-0.2-gltf-draco.svg3dx",
+        "draft-0.2-gltf-meshopt.svg3dx",
     ];
     let mut ran = 0;
     for name in names {
@@ -389,6 +392,9 @@ fn evaluate_gltf_packages() {
     let packages = [
         "draft-0.2-gltf.svg3dxz",
         "draft-0.2-gltf-if.svg3dxz",
+        "draft-0.2-gltf-clip.svg3dxz",
+        "draft-0.2-gltf-draco.svg3dxz",
+        "draft-0.2-gltf-meshopt.svg3dxz",
     ];
     let mut ran = 0;
     for name in packages {

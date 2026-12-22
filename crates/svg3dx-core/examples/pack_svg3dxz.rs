@@ -88,6 +88,9 @@ fn pack_official_samples(samples: &Path) {
             .unwrap_or("draft-0.2");
         let gltf = format!("{prefix}-gltf.svg3dx");
         let gltf_if = format!("{prefix}-gltf-if.svg3dx");
+        let gltf_clip = format!("{prefix}-gltf-clip.svg3dx");
+        let gltf_draco = format!("{prefix}-gltf-draco.svg3dx");
+        let gltf_meshopt = format!("{prefix}-gltf-meshopt.svg3dx");
         let maps = format!("{prefix}-materials-maps.svg3dx");
         if dir.join(&gltf).is_file() {
             pack_one(
@@ -103,6 +106,30 @@ fn pack_official_samples(samples: &Path) {
                 &gltf_if,
                 &format!("{prefix}-gltf-if.svg3dxz"),
                 &["assets/bunny.glb", "assets/bunny-lod0.glb"],
+            );
+        }
+        if dir.join(&gltf_clip).is_file() {
+            pack_one(
+                &dir,
+                &gltf_clip,
+                &format!("{prefix}-gltf-clip.svg3dxz"),
+                &["assets/fox.glb"],
+            );
+        }
+        if dir.join(&gltf_draco).is_file() {
+            pack_one(
+                &dir,
+                &gltf_draco,
+                &format!("{prefix}-gltf-draco.svg3dxz"),
+                &["assets/fox-draco.glb"],
+            );
+        }
+        if dir.join(&gltf_meshopt).is_file() {
+            pack_one(
+                &dir,
+                &gltf_meshopt,
+                &format!("{prefix}-gltf-meshopt.svg3dxz"),
+                &["assets/fox-meshopt.glb"],
             );
         }
         if dir.join(&maps).is_file() {

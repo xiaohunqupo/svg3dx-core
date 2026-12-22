@@ -67,7 +67,7 @@ fn known_attrs_0_2(kind: PrimitiveKind) -> &'static [&'static str] {
             "miterLimit",
             "path",
         ],
-        PrimitiveKind::Gltf => &["href"],
+        PrimitiveKind::Gltf => &["href", "clip"],
         PrimitiveKind::Section => &["shapes"],
         PrimitiveKind::Other => &[],
     }

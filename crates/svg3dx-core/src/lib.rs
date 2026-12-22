@@ -213,6 +213,75 @@ mod tests {
     }
 
     #[test]
+    fn gltf_clip_in_params() {
+        use crate::instruction::{GeometryInstruction, PrimitiveKind};
+        use crate::params::types::Value;
+        let svg = r##"
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
+          <defs>
+            <g id="g1">
+              <s3dx:gltf href="assets/bunny.glb" clip="Walk"/>
+            </g>
+          </defs>
+          <s3dx:model id="m" mode="solid" active="true">
+            <s3dx:use href="#g1"/>
+          </s3dx:model>
+        </svg>"##;
+        let result = parse_and_evaluate(svg).unwrap();
+        assert!(
+            result.warnings.iter().all(|w| !w.contains("unknown attribute")),
+            "{:?}",
+            result.warnings
+        );
+        let found = result.instructions.iter().any(|i| match i {
+            GeometryInstruction::Group { children, .. } => children.iter().any(|c| matches!(
+                c,
+                GeometryInstruction::Primitive {
+                    kind: PrimitiveKind::Gltf,
+                    params,
+                    ..
+                } if matches!(params.get("clip"), Some(Value::String(s)) if s == "Walk")
+            )),
+            _ => false,
+        });
+        assert!(found, "expected gltf primitive with clip param: {:?}", result.instructions);
+    }
+
+    #[test]
+    fn gltf_without_clip_keeps_href_only() {
+        use crate::instruction::{GeometryInstruction, PrimitiveKind};
+        use crate::params::types::Value;
+        let svg = r##"
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
+          <defs>
+            <g id="g1">
+              <s3dx:gltf href="assets/bunny.glb"/>
+            </g>
+          </defs>
+          <s3dx:model id="m" mode="solid" active="true">
+            <s3dx:use href="#g1"/>
+          </s3dx:model>
+        </svg>"##;
+        let result = parse_and_evaluate(svg).unwrap();
+        assert!(result.warnings.is_empty(), "{:?}", result.warnings);
+        let found = result.instructions.iter().any(|i| match i {
+            GeometryInstruction::Group { children, .. } => children.iter().any(|c| matches!(
+                c,
+                GeometryInstruction::Primitive {
+                    kind: PrimitiveKind::Gltf,
+                    params,
+                    ..
+                } if matches!(params.get("href"), Some(Value::String(s)) if s == "assets/bunny.glb")
+                    && params.get("clip").is_none()
+            )),
+            _ => false,
+        });
+        assert!(found, "expected gltf primitive without clip: {:?}", result.instructions);
+    }
+
+    #[test]
     fn gltf_href_escape_warns() {
         let svg = r##"
         <svg xmlns="http://www.w3.org/2000/svg"

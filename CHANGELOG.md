@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Draft 0.2 `s3dx:gltf` accepts optional `clip` and passes it through evaluation params; core does not decode or play clips
+
 ## [0.2.14] - 2026-12-18
 
 ### Added
