@@ -34,7 +34,7 @@ pub use eval::{
 };
 pub use instruction::{
     BoolOpKind, EvaluationResult, GeometryInstruction, MaterialDesc, ModelDesc, ModelUse,
-    TextureDesc,
+    TextureDesc, FontDesc,
     PrimitiveKind,
 };
 pub use optimize::{
@@ -1115,6 +1115,107 @@ mod tests {
             matches!(err, crate::Error::Svg3dDisabled),
             "expected Svg3dDisabled, got {err:?}"
         );
+    }
+
+    #[test]
+    fn draft_0_2_text_section_and_fonts() {
+        let svg = r##"
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:s3dx="urn:s3dx:draft:0.2">
+          <s3dx:fonts>
+            <s3dx:font family="Noto Sans SC" href="assets/NotoSansSC-Regular.otf"/>
+            <s3dx:font family="Bad Data" href="data:font/otf;base64,xx"/>
+            <s3dx:font family="Escape" href="../outside.otf"/>
+          </s3dx:fonts>
+          <defs>
+            <g id="main">
+              <s3dx:section>
+                <text x="4" y="8" font-size="12">A8中</text>
+              </s3dx:section>
+              <s3dx:text x="0" y="0" font-size="20">空间标注</s3dx:text>
+              <s3dx:extrude length="10">
+                <s3dx:section>
+                  <text>孔</text>
+                </s3dx:section>
+              </s3dx:extrude>
+            </g>
+          </defs>
+          <s3dx:model id="m" mode="solid" active="true">
+            <s3dx:use href="#main"/>
+          </s3dx:model>
+        </svg>"##;
+        let result = parse_and_evaluate(svg).unwrap();
+        assert_eq!(result.fonts.len(), 3, "{:?}", result.fonts);
+        assert!(result.fonts.iter().any(|f| f.family == "Noto Sans SC" && f.valid));
+        assert!(result.fonts.iter().any(|f| f.family == "Bad Data" && !f.valid));
+        assert!(result.fonts.iter().any(|f| f.family == "Escape" && !f.valid));
+        assert!(
+            result.warnings.iter().any(|w| w.contains("data:")),
+            "{:?}",
+            result.warnings
+        );
+        assert!(
+            result.warnings.iter().any(|w| w.contains("escapes")),
+            "{:?}",
+            result.warnings
+        );
+
+        let mut saw_section_text = false;
+        let mut saw_text = false;
+        let mut saw_extrude_text = false;
+        for inst in result.instructions.iter().flat_map(|i| i.walk()) {
+            match inst {
+                GeometryInstruction::Primitive {
+                    kind: PrimitiveKind::Section,
+                    params,
+                    ..
+                } => {
+                    if let Some(Value::List(shapes)) = params.get("shapes") {
+                        for s in shapes {
+                            if let Value::Map(m) = s {
+                                if m.get("tag") == Some(&Value::String("text".into()))
+                                    && m.get("text") == Some(&Value::String("A8中".into()))
+                                {
+                                    saw_section_text = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                GeometryInstruction::Primitive {
+                    kind: PrimitiveKind::Text,
+                    params,
+                    ..
+                } => {
+                    assert_eq!(
+                        params.get("text"),
+                        Some(&Value::String("空间标注".into()))
+                    );
+                    saw_text = true;
+                }
+                GeometryInstruction::Primitive {
+                    kind: PrimitiveKind::Extrude,
+                    params,
+                    ..
+                } => {
+                    if let Some(Value::Map(sec)) = params.get("section") {
+                        if let Some(Value::List(shapes)) = sec.get("shapes") {
+                            for s in shapes {
+                                if let Value::Map(m) = s {
+                                    if m.get("text") == Some(&Value::String("孔".into())) {
+                                        saw_extrude_text = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_section_text, "section text body missing");
+        assert!(saw_text, "s3dx:text missing");
+        assert!(saw_extrude_text, "extrude section text missing");
     }
 
     #[test]

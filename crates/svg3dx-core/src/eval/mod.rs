@@ -17,7 +17,7 @@ use crate::parser::dom::S3DX_NS_0_2;
 use crate::geometry::Mat4x3;
 use crate::instruction::{
     BoolOpKind, EvaluationResult, GeometryInstruction, MaterialDesc, ModelDesc, ModelUse,
-    TextureDesc,
+    FontDesc, TextureDesc,
     PrimitiveKind,
 };
 use crate::params::{resolve_attr, ParamScope, Value};
@@ -134,6 +134,7 @@ pub struct ProgressiveEvalState {
     warnings: Vec<String>,
     materials: Vec<MaterialDesc>,
     textures: Vec<TextureDesc>,
+    fonts: Vec<FontDesc>,
     animations: Vec<crate::animation::AnimationDesc>,
     group_cache: HashMap<String, Vec<GeometryInstruction>>,
     visiting: HashSet<String>,
@@ -244,6 +245,7 @@ impl ProgressiveEvalState {
 
         // Materials / textures / animations are DOM walks — available before geometry batches.
         let textures = collect_textures(doc, &mut warnings);
+        let fonts = collect_fonts(doc, &mut warnings);
         let materials = collect_materials(doc, &textures, &mut warnings);
         let animations = crate::animation::collect_animations(doc, &mut warnings);
 
@@ -256,6 +258,7 @@ impl ProgressiveEvalState {
             warnings,
             materials,
             textures,
+            fonts,
             animations,
             group_cache: HashMap::new(),
             visiting: HashSet::new(),
@@ -452,6 +455,7 @@ impl ProgressiveEvalState {
             models: self.models.clone(),
             materials: self.materials.clone(),
             textures: self.textures.clone(),
+            fonts: self.fonts.clone(),
             active_model,
             warnings: self.warnings.clone(),
             animations: self.animations.clone(),
@@ -881,6 +885,125 @@ fn collect_textures(doc: &Document, warnings: &mut Vec<String>) -> Vec<TextureDe
         }
     }
     textures
+}
+
+fn collect_fonts(doc: &Document, warnings: &mut Vec<String>) -> Vec<FontDesc> {
+    let mut by_family: IndexMap<String, FontDesc> = IndexMap::new();
+    let mut libs: Vec<&Element> = Vec::new();
+    for el in doc.root.child_elements() {
+        if el.is_s3dx("fonts") {
+            libs.push(el);
+        } else if el.is_svg("defs") {
+            for child in el.child_elements() {
+                if child.is_s3dx("fonts") {
+                    libs.push(child);
+                }
+            }
+        }
+    }
+    for lib in libs {
+        for child in lib.child_elements() {
+            if !child.is_s3dx("font") {
+                warnings.push(format!(
+                    "s3dx:fonts ignores unexpected child <{}>",
+                    child.name
+                ));
+                continue;
+            }
+            let family = child.attr("family").unwrap_or("").trim().to_string();
+            if family.is_empty() {
+                warnings.push("s3dx:font missing family — skipped".into());
+                continue;
+            }
+            if by_family.contains_key(&family) {
+                warnings.push(format!(
+                    "duplicate s3dx:font family '{family}' — later definition wins"
+                ));
+            }
+            let mut valid = true;
+            let mut href = child.attr("href").map(|s| s.trim().to_string());
+            match href.as_deref() {
+                None | Some("") => {
+                    warnings.push(format!(
+                        "s3dx:font family '{family}' missing href — invalid"
+                    ));
+                    href = None;
+                    valid = false;
+                }
+                Some(h) => match crate::asset_href::classify_asset_href(h) {
+                    crate::asset_href::AssetHrefKind::DataUri => {
+                        warnings.push(format!(
+                            "s3dx:font family '{family}' data: URI forbidden — invalid"
+                        ));
+                        href = None;
+                        valid = false;
+                    }
+                    crate::asset_href::AssetHrefKind::EscapesDocumentDir => {
+                        warnings.push(format!(
+                            "s3dx:font family '{family}' href '{h}' escapes the document directory (unsupported relative path); host must not load it"
+                        ));
+                        valid = false;
+                    }
+                    crate::asset_href::AssetHrefKind::Empty => {
+                        warnings.push(format!(
+                            "s3dx:font family '{family}' missing href — invalid"
+                        ));
+                        href = None;
+                        valid = false;
+                    }
+                    _ => {}
+                },
+            }
+            by_family.insert(
+                family.clone(),
+                FontDesc {
+                    family,
+                    href,
+                    valid,
+                },
+            );
+        }
+    }
+    by_family.into_values().collect()
+}
+
+fn fill_text_params(
+    el: &Element,
+    params: &mut IndexMap<String, Value>,
+    warnings: &mut Vec<String>,
+) {
+    for child in el.child_elements() {
+        warnings.push(format!(
+            "{} ignores <{}> (single-line text only)",
+            if el.ns == Namespace::S3dx {
+                format!("s3dx:{}", el.name)
+            } else {
+                el.name.clone()
+            },
+            child.name
+        ));
+    }
+    let preserve = el
+        .attr("xml:space")
+        .or_else(|| el.attr("{http://www.w3.org/XML/1998/namespace}space"))
+        == Some("preserve");
+    let raw = el.text_content();
+    let text = if preserve {
+        raw
+    } else {
+        raw.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    if text.is_empty() {
+        warnings.push(format!(
+            "{} has empty text — skipped by hosts",
+            if el.ns == Namespace::S3dx {
+                format!("s3dx:{}", el.name)
+            } else {
+                el.name.clone()
+            }
+        ));
+    }
+    params.insert("text".into(), Value::String(text));
 }
 
 fn parse_map_ref(
@@ -1342,7 +1465,7 @@ fn eval_s3dx(
     if matches!(
         el.name.as_str(),
         "model" | "materials" | "material" | "textures" | "texture"
-            | "animate" | "animateTransform"
+            | "fonts" | "font" | "animate" | "animateTransform"
     ) {
         return Vec::new();
     }
@@ -1756,6 +1879,10 @@ fn eval_primitive(
 
     collect_construct_children(kind, el, scope, draft_ns, &mut params, warnings);
 
+    if kind == PrimitiveKind::Text {
+        fill_text_params(el, &mut params, warnings);
+    }
+
     let params = filter_params(draft_ns, kind, params, warnings);
 
     if kind == PrimitiveKind::Gltf {
@@ -1903,7 +2030,7 @@ fn eval_section(
         let ok = child.ns == Namespace::Svg
             && matches!(
                 child.name.as_str(),
-                "path" | "circle" | "ellipse" | "polygon" | "polyline" | "rect"
+                "path" | "circle" | "ellipse" | "polygon" | "polyline" | "rect" | "text"
             );
         if !ok {
             warnings.push(format!(
@@ -1918,12 +2045,15 @@ fn eval_section(
         }
         let mut shape = eval_child_attrs(child, scope, warnings, &[]);
         shape.insert("tag".into(), Value::String(child.name.clone()));
+        if child.name == "text" {
+            fill_text_params(child, &mut shape, warnings);
+        }
         // fill-rule lives on the SVG path (SVG paint), not on s3dx:section.
         shapes.push(Value::Map(shape));
     }
     if shapes.is_empty() {
         warnings.push(
-            "s3dx:section requires at least one SVG shape child (path/circle/polygon/rect/…)"
+            "s3dx:section requires at least one SVG shape child (path/circle/polygon/rect/text/…)"
                 .into(),
         );
     }

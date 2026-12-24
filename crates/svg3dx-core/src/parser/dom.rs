@@ -148,6 +148,17 @@ impl Element {
             _ => None,
         })
     }
+
+    /// Concatenated direct text-node children (not nested element text).
+    pub fn text_content(&self) -> String {
+        let mut buf = String::new();
+        for child in &self.children {
+            if let Node::Text(t) = child {
+                buf.push_str(t);
+            }
+        }
+        buf
+    }
 }
 
 impl Document {

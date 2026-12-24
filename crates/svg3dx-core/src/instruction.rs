@@ -16,6 +16,9 @@ pub struct EvaluationResult {
     /// Document-defined textures from `<s3dx:textures>` (procedural + external image).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub textures: Vec<TextureDesc>,
+    /// Document-defined fonts from `<s3dx:fonts>` (external OTF/TTF).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts: Vec<FontDesc>,
     pub active_model: Option<String>,
     pub warnings: Vec<String>,
     /// SMIL-shaped animation descriptors (draft 0.2 §10). Host clock samples these.
@@ -125,6 +128,19 @@ fn default_repeat() -> [f64; 2] {
 }
 fn default_true() -> bool {
     true
+}
+
+/// Document font from `<s3dx:font>` (draft 0.2 §8.7).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FontDesc {
+    /// Author-facing family name matched by `font-family`.
+    pub family: String,
+    /// External OTF/TTF href (never a data: URI).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub href: Option<String>,
+    /// False when the descriptor is invalid (missing family/href, data:, escape).
+    #[serde(default = "default_true")]
+    pub valid: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -300,6 +316,8 @@ pub enum PrimitiveKind {
     Gltf,
     /// Standalone planar face from `<s3dx:section>` under assembly.
     Section,
+    /// Positioned 3D text from `<s3dx:text>`.
+    Text,
     /// Unknown / future primitive; params preserved as-is.
     Other,
 }
@@ -329,6 +347,7 @@ impl PrimitiveKind {
             "pipe" => Self::Pipe,
             "gltf" => Self::Gltf,
             "section" => Self::Section,
+            "text" => Self::Text,
             _ => Self::Other,
         }
     }
@@ -354,6 +373,7 @@ impl PrimitiveKind {
             Self::Pipe => "pipe",
             Self::Gltf => "gltf",
             Self::Section => "section",
+            Self::Text => "text",
             Self::Other => "other",
         }
     }

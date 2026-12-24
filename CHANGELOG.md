@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Draft 0.2 evaluation keeps SVG `<text>` inside `<s3dx:section>`, emits `<s3dx:text>` primitives, and collects `<s3dx:font>` descriptors with the same `href` boundary checks as other document assets
+- `<s3dx:text>` evaluation keeps `dominant-baseline` with the other text attributes
+
 ## [0.2.15] - 2026-12-22
 
 ### Added
