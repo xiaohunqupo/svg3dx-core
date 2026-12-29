@@ -78,6 +78,21 @@ fn known_attrs_0_2(kind: PrimitiveKind) -> &'static [&'static str] {
             "dominant-baseline",
             "text",
         ],
+        PrimitiveKind::Label => &["tag", "from", "via", "terminator", "text"],
+        PrimitiveKind::Dimension => &[
+            "tag",
+            "form",
+            "from",
+            "to",
+            "center",
+            "offset",
+            "radius",
+            "major",
+            "spherical",
+            "precision",
+            "unit",
+            "text",
+        ],
         PrimitiveKind::Other => &[],
     }
 }
@@ -162,6 +177,8 @@ fn known_attrs_0_1(kind: PrimitiveKind) -> &'static [&'static str] {
         PrimitiveKind::Gltf => &["href"],
         PrimitiveKind::Section => &["shapes"],
         PrimitiveKind::Text => &[],
+        PrimitiveKind::Label => &[],
+        PrimitiveKind::Dimension => &[],
         PrimitiveKind::Other => &[],
     }
 }

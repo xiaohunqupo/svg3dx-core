@@ -80,6 +80,14 @@ fn whole_expr_prefix(s: &str) -> Option<String> {
     None
 }
 
+/// Expand embedded `var(--*)` and math functions in annotation captions.
+pub fn expand_caption(input: &str, scope: &ParamScope) -> Result<String, Warning> {
+    if !input.contains('(') {
+        return Ok(input.to_string());
+    }
+    expand_embedded(input, scope)
+}
+
 fn expand_embedded(input: &str, scope: &ParamScope) -> Result<String, Warning> {
     let mut out = String::new();
     let chars: Vec<char> = input.chars().collect();

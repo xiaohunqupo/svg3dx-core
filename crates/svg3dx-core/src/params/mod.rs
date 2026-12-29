@@ -3,7 +3,7 @@ pub mod external;
 pub mod scope;
 pub mod types;
 
-pub use expr::{evaluate, resolve_attr};
+pub use expr::{evaluate, expand_caption, resolve_attr};
 #[allow(deprecated)]
 pub use expr::resolve_attr_no_ref;
 pub use external::{

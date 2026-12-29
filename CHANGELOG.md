@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Draft 0.2 evaluation of `<s3dx:label>` (plain plate or leader with `from` / `via` / `terminator`) and `<s3dx:dimension>` forms `linear` / `diameter` / `radius` / `angle` / `arc`; empty bodies receive measured captions, and boolean operands skip annotations
+
 ## [0.2.16] - 2026-12-24
 
 ### Added

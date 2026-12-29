@@ -1,3 +1,4 @@
+mod annotation;
 mod condition;
 mod loop_eval;
 mod nested;
@@ -21,6 +22,7 @@ use crate::instruction::{
     PrimitiveKind,
 };
 use crate::params::{resolve_attr, ParamScope, Value};
+use annotation::{finalize_annotation, is_annotation_kind, strip_boolean_annotations};
 use crate::parser::{Document, Element, Namespace, Node as DomNode};
 
 pub struct EvalOptions {
@@ -1710,6 +1712,10 @@ fn eval_bool(
     }
     // Skipped if/if-not branches are preview-only — never boolean operands.
     operands.retain(|o| !o.is_inactive());
+    operands = operands
+        .into_iter()
+        .filter_map(|o| strip_boolean_annotations(o, warnings))
+        .collect();
     let styles = scope.resolved_styles();
     scope.pop_node();
 
@@ -1881,6 +1887,12 @@ fn eval_primitive(
 
     if kind == PrimitiveKind::Text {
         fill_text_params(el, &mut params, warnings);
+    }
+    if is_annotation_kind(kind)
+        && !finalize_annotation(el, kind, &mut params, scope, warnings, local_xf)
+    {
+        scope.pop_node();
+        return Vec::new();
     }
 
     let params = filter_params(draft_ns, kind, params, warnings);
