@@ -9,9 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.17] - 2026-12-30
+
 ### Added
 
 - Draft 0.2 evaluation of `<s3dx:label>` (plain plate or leader with `from` / `via` / `terminator`) and `<s3dx:dimension>` forms `linear` / `diameter` / `radius` / `angle` / `arc`; empty bodies receive measured captions, and boolean operands skip annotations
+- Label and dimension captions expand embedded `var(--*)` and CSS math functions
+- `<s3dx:dimension>` accepts `text-plane`: `line` (default) keeps the caption in the dimension-line / arc plane; `local` puts it back on the annotation local XY plane. Unknown values warn and fall back to `line`
 
 ## [0.2.16] - 2026-12-24
 
