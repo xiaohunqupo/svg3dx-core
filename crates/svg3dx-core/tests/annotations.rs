@@ -310,3 +310,30 @@ fn precision_unit_and_diameter_center_warning() {
     );
     assert_eq!(dims[3].1.get("offset").map(String::as_str), Some("0 12 0"));
 }
+
+#[test]
+fn text_plane_keeps_only_local() {
+    let result = eval(&wrap(
+        r#"
+        <s3dx:dimension form="linear" from="0 0 0" to="0 0 10" text-plane="line"/>
+        <s3dx:dimension form="linear" from="0 0 0" to="0 0 10" text-plane="local"/>
+        <s3dx:dimension form="linear" from="0 0 0" to="0 0 10" text-plane="diagonal"/>
+        "#,
+    ));
+    let dims: Vec<_> = primitives(&result)
+        .into_iter()
+        .filter(|(k, _)| *k == PrimitiveKind::Dimension)
+        .collect();
+    assert_eq!(dims.len(), 3, "{:?}", result.warnings);
+    assert!(dims[0].1.get("text-plane").is_none());
+    assert_eq!(dims[1].1.get("text-plane").map(String::as_str), Some("local"));
+    assert!(dims[2].1.get("text-plane").is_none());
+    assert!(
+        result
+            .warnings
+            .iter()
+            .any(|w| w.contains("text-plane 'diagonal'")),
+        "{:?}",
+        result.warnings
+    );
+}

@@ -318,7 +318,7 @@ pub enum PrimitiveKind {
     Section,
     /// Positioned 3D text from `<s3dx:text>`.
     Text,
-    /// Camera-facing label / leader from `<s3dx:label>`.
+    /// Label / leader from `<s3dx:label>`.
     Label,
     /// Dimension annotation from `<s3dx:dimension>`.
     Dimension,

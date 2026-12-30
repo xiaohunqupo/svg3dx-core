@@ -157,6 +157,7 @@ fn finalize_label(
 }
 
 fn finalize_dimension(params: &mut IndexMap<String, Value>, warnings: &mut Vec<String>) -> bool {
+    normalize_text_plane(params, warnings);
     let form_raw = param_string(params, "form");
     let form = if form_raw.is_empty() {
         infer_form(params)
@@ -174,6 +175,28 @@ fn finalize_dimension(params: &mut IndexMap<String, Value>, warnings: &mut Vec<S
             false
         }
     }
+}
+
+/// `text-plane`: `line` (default) keeps the caption in the dimension-line /
+/// arc plane; `local` puts it back on the annotation local XY.
+fn normalize_text_plane(params: &mut IndexMap<String, Value>, warnings: &mut Vec<String>) {
+    if !params.contains_key("text-plane") {
+        return;
+    }
+    let raw = param_string(params, "text-plane");
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "line" {
+        params.shift_remove("text-plane");
+        return;
+    }
+    if trimmed == "local" {
+        params.insert("text-plane".into(), Value::String("local".into()));
+        return;
+    }
+    warnings.push(format!(
+        "s3dx:dimension unknown text-plane '{trimmed}' — using line"
+    ));
+    params.shift_remove("text-plane");
 }
 
 fn infer_form(params: &IndexMap<String, Value>) -> String {

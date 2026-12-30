@@ -91,6 +91,7 @@ fn known_attrs_0_2(kind: PrimitiveKind) -> &'static [&'static str] {
             "spherical",
             "precision",
             "unit",
+            "text-plane",
             "text",
         ],
         PrimitiveKind::Other => &[],
